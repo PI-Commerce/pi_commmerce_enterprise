@@ -3,45 +3,44 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard, Bot, BarChart3, Plug, Settings, Command,
   PanelLeftClose, PanelLeftOpen, Radio, ChevronRight, MessageCircle, MessageSquare, MessageSquareText,
-  Inbox, Code2, Workflow, Send, FileText, Sparkles, ArrowUpRight, ArrowDownLeft, Phone,
+  Inbox, Code2, Workflow, Send, FileText, Sparkles, ArrowDownLeft, Phone,
+  Users, UserCheck, LayoutTemplate, Waypoints, ArrowRight, ArrowLeft, RotateCw, PieChart,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRegion } from "@/lib/region";
 
 type Icon = React.ComponentType<{ className?: string }>;
-type NavItem = { label: string; icon: Icon; to?: string; exact?: boolean };
-type NavGroup = { label: string; icon: Icon; activePrefixes: string[]; children: NavItem[] };
+type NavItem = { label: string; icon: Icon; to?: string; exact?: boolean; caption?: string; captionIcon?: Icon };
+type NavGroup = { label: string; icon: Icon; activePrefixes: string[]; children: NavItem[]; caption?: string };
 
-const homeItems: NavItem[] = [
-  { to: "/", label: "Home", icon: LayoutDashboard, exact: true },
+const topItems: NavItem[] = [
   { label: "Ask Pi", icon: Sparkles },
+  { to: "/", label: "Home", icon: LayoutDashboard, exact: true },
 ];
 
-const outboundGroup: NavGroup = {
-  label: "Outbound",
-  icon: ArrowUpRight,
-  activePrefixes: ["/campaigns", "/broadcasts"],
-  children: [
-    { to: "/campaigns", label: "Journeys", icon: Workflow },
-    { to: "/broadcasts", label: "Broadcasts", icon: Send },
-  ],
-};
-
-const inboundGroup: NavGroup = {
-  label: "Inbound",
-  icon: ArrowDownLeft,
-  activePrefixes: [],
-  children: [
-    { label: "Journeys", icon: Workflow },
-  ],
-};
-
-const buildItems: NavItem[] = [
-  { to: "/agents", label: "Agents", icon: Bot },
+const audienceItems: NavItem[] = [
+  { to: "/audiences", label: "Audiences", icon: Users },
+  { label: "Segments", icon: PieChart },
 ];
 
-const observeItems: NavItem[] = [
+const engageItems: NavItem[] = [
+  { to: "/broadcasts", label: "Broadcasts", icon: Send, caption: "send", captionIcon: ArrowRight },
+  { label: "Inbound", icon: ArrowDownLeft, caption: "receive", captionIcon: ArrowLeft },
+  { to: "/campaigns", label: "Journeys", icon: Workflow, caption: "automate", captionIcon: RotateCw },
+];
+
+const buildingBlockItems: NavItem[] = [
+  { to: "/agents", label: "Agents", icon: Bot, caption: "AI", captionIcon: Sparkles },
+  { to: "/whatsapp-flows", label: "WhatsApp Flows", icon: Waypoints },
+  { to: "/templates", label: "Templates", icon: LayoutTemplate, caption: "all channels" },
+];
+
+const leadsItems: NavItem[] = [
+  { label: "All leads", icon: UserCheck },
   { to: "/inbox", label: "Inbox", icon: Inbox },
+];
+
+const analyzeItems: NavItem[] = [
   { to: "/analytics", label: "Analytics", icon: BarChart3 },
   { to: "/reports", label: "Reports", icon: FileText },
 ];
@@ -50,6 +49,7 @@ const channelsGroup: NavGroup = {
   label: "Channels",
   icon: Radio,
   activePrefixes: ["/channels"],
+  caption: "3 live",
   children: [
     { to: "/channels/whatsapp", label: "WhatsApp", icon: MessageCircle },
     { to: "/channels/sms", label: "SMS", icon: MessageSquare },
@@ -58,11 +58,8 @@ const channelsGroup: NavGroup = {
   ],
 };
 
-const connectItems: NavItem[] = [
+const setupItems: NavItem[] = [
   { to: "/integrations", label: "Integrations", icon: Plug },
-];
-
-const adminItems: NavItem[] = [
   { to: "/developer", label: "Developer", icon: Code2 },
   { to: "/settings", label: "Settings", icon: Settings },
 ];
@@ -88,7 +85,7 @@ export function AppSidebar() {
     <aside
       className={cn(
         "flex h-full shrink-0 flex-col border-r border-border bg-background transition-[width] duration-200",
-        collapsed ? "w-[60px]" : "w-[220px]",
+        collapsed ? "w-[60px]" : "w-[240px]",
       )}
     >
       <div className={cn("flex h-12 items-center", collapsed ? "justify-center px-0" : "gap-2 px-4")}>
@@ -104,23 +101,41 @@ export function AppSidebar() {
       </div>
 
       <nav className="flex flex-1 flex-col overflow-y-auto px-2 py-2">
-        <NavList items={homeItems} isActive={isActive} collapsed={collapsed} />
+        <NavList items={topItems} isActive={isActive} collapsed={collapsed} />
 
-        <SectionLabel label="Build" collapsed={collapsed} />
-        <GroupNav group={outboundGroup} path={path} isActive={isActive} collapsed={collapsed} />
-        <GroupNav group={inboundGroup} path={path} isActive={isActive} collapsed={collapsed} />
-        <NavList items={buildItems} isActive={isActive} collapsed={collapsed} />
+        <SectionLabel num={1} label="Audience" hint="who" collapsed={collapsed} />
+        <SectionBody collapsed={collapsed}>
+          <NavList items={audienceItems} isActive={isActive} collapsed={collapsed} />
+        </SectionBody>
 
-        <SectionLabel label="Observe" collapsed={collapsed} />
-        <NavList items={observeItems} isActive={isActive} collapsed={collapsed} />
+        <SectionLabel num={2} label="Engage" hint="in & out" collapsed={collapsed} />
+        <SectionBody collapsed={collapsed}>
+          <NavList items={engageItems} isActive={isActive} collapsed={collapsed} />
+          {!collapsed && (
+            <>
+              <div className="mx-2.5 mt-2.5 border-t border-dashed border-border" />
+              <p className="px-2.5 pb-1 pt-2 text-[9.5px] font-semibold uppercase tracking-[0.14em] text-muted-foreground/50">
+                Building blocks
+              </p>
+            </>
+          )}
+          <NavList items={buildingBlockItems} isActive={isActive} collapsed={collapsed} />
+        </SectionBody>
 
-        <SectionLabel label="Setup" collapsed={collapsed} />
-        <GroupNav group={channelsGroup} path={path} isActive={isActive} collapsed={collapsed} />
-        <NavList items={connectItems} isActive={isActive} collapsed={collapsed} />
+        <SectionLabel num={3} label="Leads" hint="engaged" collapsed={collapsed} />
+        <SectionBody collapsed={collapsed}>
+          <NavList items={leadsItems} isActive={isActive} collapsed={collapsed} />
+        </SectionBody>
+
+        <SectionLabel num={4} label="Analyze" hint="measure" collapsed={collapsed} />
+        <SectionBody collapsed={collapsed}>
+          <NavList items={analyzeItems} isActive={isActive} collapsed={collapsed} />
+        </SectionBody>
 
         <div className="mt-auto">
-          <SectionLabel label="Admin" collapsed={collapsed} divider />
-          <NavList items={adminItems} isActive={isActive} collapsed={collapsed} />
+          <SectionLabel label="Setup" collapsed={collapsed} divider />
+          <GroupNav group={channelsGroup} path={path} isActive={isActive} collapsed={collapsed} />
+          <NavList items={setupItems} isActive={isActive} collapsed={collapsed} />
         </div>
       </nav>
 
@@ -143,16 +158,36 @@ export function AppSidebar() {
   );
 }
 
-function SectionLabel({ label, collapsed, divider }: { label: string; collapsed: boolean; divider?: boolean }) {
+function SectionBody({ collapsed, children }: { collapsed: boolean; children: React.ReactNode }) {
+  if (collapsed) return <>{children}</>;
+  // The rail aligns with the center of the 14px number badge (10px padding + 7px).
+  return <div className="ml-[17px] border-l border-border/70 pl-[3px]">{children}</div>;
+}
+
+function SectionLabel({
+  label, collapsed, divider, num, hint,
+}: {
+  label: string;
+  collapsed: boolean;
+  divider?: boolean;
+  num?: number;
+  hint?: string;
+}) {
   if (collapsed) {
     return <div className="mx-auto my-2.5 h-px w-6 bg-border" />;
   }
   return (
     <>
       {divider && <div className="mb-1 mt-3 h-px bg-border" />}
-      <p className={cn("px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/70", divider ? "pt-2" : "pt-4")}>
-        {label}
-      </p>
+      <div className={cn("flex items-center gap-1.5 px-2.5 pb-1", divider ? "pt-2" : "pt-4")}>
+        {num != null && (
+          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full bg-primary text-[8.5px] font-semibold leading-none text-primary-foreground">
+            {num}
+          </span>
+        )}
+        <span className="text-[10px] font-semibold uppercase tracking-[0.12em] text-muted-foreground/70">{label}</span>
+        {hint && <span className="text-[10px] text-muted-foreground/50">· {hint}</span>}
+      </div>
     </>
   );
 }
@@ -170,11 +205,7 @@ function GroupNav({
   const firstLink = group.children.find((c) => c.to)?.to;
 
   if (collapsed) {
-    const inner = (
-      <>
-        <group.icon className="h-4 w-4" />
-      </>
-    );
+    const inner = <group.icon className="h-4 w-4" />;
     return (
       <ul className="mt-0.5 space-y-0.5">
         <li>
@@ -216,7 +247,13 @@ function GroupNav({
         >
           <group.icon className={cn("h-4 w-4 shrink-0", groupActive ? "text-foreground" : "text-muted-foreground")} />
           <span>{group.label}</span>
-          <ChevronRight className={cn("ml-auto h-3.5 w-3.5 transition-transform", open && "rotate-90")} />
+          {group.caption && (
+            <span className="ml-auto flex items-center gap-1 text-[10px] text-muted-foreground/60">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              {group.caption}
+            </span>
+          )}
+          <ChevronRight className={cn("h-3.5 w-3.5 transition-transform", !group.caption && "ml-auto", open && "rotate-90")} />
         </button>
         {open && (
           <ul className="mt-0.5 space-y-0.5 border-l border-border pl-3 ml-[18px]">
@@ -282,8 +319,16 @@ function NavList({
                 {!collapsed && (
                   <>
                     <span>{item.label}</span>
-                    <span className="ml-auto rounded-full border border-border bg-secondary px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide text-muted-foreground/70">
-                      Soon
+                    <span className="ml-auto flex items-center gap-1.5">
+                      {item.caption && (
+                        <span className="flex items-center gap-1 text-[10px] text-muted-foreground/40">
+                          {item.captionIcon && <item.captionIcon className="h-3 w-3" />}
+                          {item.caption}
+                        </span>
+                      )}
+                      <span className="rounded-full border border-border bg-secondary px-1.5 py-0.5 text-[9.5px] font-medium uppercase tracking-wide text-muted-foreground/70">
+                        Soon
+                      </span>
                     </span>
                   </>
                 )}
@@ -306,7 +351,13 @@ function NavList({
               )}
             >
               <item.icon className={cn("h-4 w-4 shrink-0", active ? "text-foreground" : "text-muted-foreground")} />
-              {!collapsed && item.label}
+              {!collapsed && <span>{item.label}</span>}
+              {!collapsed && item.caption && (
+                <span className="ml-auto flex items-center gap-1 text-[10px] text-muted-foreground/50">
+                  {item.captionIcon && <item.captionIcon className="h-3 w-3" />}
+                  {item.caption}
+                </span>
+              )}
             </Link>
           </li>
         );

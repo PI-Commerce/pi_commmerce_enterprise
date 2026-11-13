@@ -9,6 +9,8 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as WhatsappFlowsRouteImport } from './routes/whatsapp-flows'
+import { Route as TemplatesRouteImport } from './routes/templates'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
@@ -16,6 +18,7 @@ import { Route as DeveloperRouteImport } from './routes/developer'
 import { Route as ChannelsRouteImport } from './routes/channels'
 import { Route as CampaignsRouteImport } from './routes/campaigns'
 import { Route as BroadcastsRouteImport } from './routes/broadcasts'
+import { Route as AudiencesRouteImport } from './routes/audiences'
 import { Route as AnalyticsRouteImport } from './routes/analytics'
 import { Route as AgentsRouteImport } from './routes/agents'
 import { Route as IndexRouteImport } from './routes/index'
@@ -35,6 +38,16 @@ import { Route as CampaignsVersionsIdRouteImport } from './routes/campaigns.vers
 import { Route as AgentsToolsNewRouteImport } from './routes/agents.tools.new'
 import { Route as ChannelsWhatsappFreeformIdRouteImport } from './routes/channels.whatsapp_.freeform.$id'
 
+const WhatsappFlowsRoute = WhatsappFlowsRouteImport.update({
+  id: '/whatsapp-flows',
+  path: '/whatsapp-flows',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TemplatesRoute = TemplatesRouteImport.update({
+  id: '/templates',
+  path: '/templates',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -68,6 +81,11 @@ const CampaignsRoute = CampaignsRouteImport.update({
 const BroadcastsRoute = BroadcastsRouteImport.update({
   id: '/broadcasts',
   path: '/broadcasts',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AudiencesRoute = AudiencesRouteImport.update({
+  id: '/audiences',
+  path: '/audiences',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AnalyticsRoute = AnalyticsRouteImport.update({
@@ -166,6 +184,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/agents': typeof AgentsRouteWithChildren
   '/analytics': typeof AnalyticsRoute
+  '/audiences': typeof AudiencesRoute
   '/broadcasts': typeof BroadcastsRoute
   '/campaigns': typeof CampaignsRouteWithChildren
   '/channels': typeof ChannelsRouteWithChildren
@@ -173,6 +192,8 @@ export interface FileRoutesByFullPath {
   '/integrations': typeof IntegrationsRouteWithChildren
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/templates': typeof TemplatesRoute
+  '/whatsapp-flows': typeof WhatsappFlowsRoute
   '/agents/$id': typeof AgentsIdRoute
   '/agents/new': typeof AgentsNewRoute
   '/campaigns/$id': typeof CampaignsIdRoute
@@ -192,10 +213,13 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/analytics': typeof AnalyticsRoute
+  '/audiences': typeof AudiencesRoute
   '/broadcasts': typeof BroadcastsRoute
   '/developer': typeof DeveloperRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/templates': typeof TemplatesRoute
+  '/whatsapp-flows': typeof WhatsappFlowsRoute
   '/agents/$id': typeof AgentsIdRoute
   '/agents/new': typeof AgentsNewRoute
   '/campaigns/$id': typeof CampaignsIdRoute
@@ -217,6 +241,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/agents': typeof AgentsRouteWithChildren
   '/analytics': typeof AnalyticsRoute
+  '/audiences': typeof AudiencesRoute
   '/broadcasts': typeof BroadcastsRoute
   '/campaigns': typeof CampaignsRouteWithChildren
   '/channels': typeof ChannelsRouteWithChildren
@@ -224,6 +249,8 @@ export interface FileRoutesById {
   '/integrations': typeof IntegrationsRouteWithChildren
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/templates': typeof TemplatesRoute
+  '/whatsapp-flows': typeof WhatsappFlowsRoute
   '/agents/$id': typeof AgentsIdRoute
   '/agents/new': typeof AgentsNewRoute
   '/campaigns/$id': typeof CampaignsIdRoute
@@ -246,6 +273,7 @@ export interface FileRouteTypes {
     | '/'
     | '/agents'
     | '/analytics'
+    | '/audiences'
     | '/broadcasts'
     | '/campaigns'
     | '/channels'
@@ -253,6 +281,8 @@ export interface FileRouteTypes {
     | '/integrations'
     | '/reports'
     | '/settings'
+    | '/templates'
+    | '/whatsapp-flows'
     | '/agents/$id'
     | '/agents/new'
     | '/campaigns/$id'
@@ -272,10 +302,13 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/analytics'
+    | '/audiences'
     | '/broadcasts'
     | '/developer'
     | '/reports'
     | '/settings'
+    | '/templates'
+    | '/whatsapp-flows'
     | '/agents/$id'
     | '/agents/new'
     | '/campaigns/$id'
@@ -296,6 +329,7 @@ export interface FileRouteTypes {
     | '/'
     | '/agents'
     | '/analytics'
+    | '/audiences'
     | '/broadcasts'
     | '/campaigns'
     | '/channels'
@@ -303,6 +337,8 @@ export interface FileRouteTypes {
     | '/integrations'
     | '/reports'
     | '/settings'
+    | '/templates'
+    | '/whatsapp-flows'
     | '/agents/$id'
     | '/agents/new'
     | '/campaigns/$id'
@@ -324,6 +360,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AgentsRoute: typeof AgentsRouteWithChildren
   AnalyticsRoute: typeof AnalyticsRoute
+  AudiencesRoute: typeof AudiencesRoute
   BroadcastsRoute: typeof BroadcastsRoute
   CampaignsRoute: typeof CampaignsRouteWithChildren
   ChannelsRoute: typeof ChannelsRouteWithChildren
@@ -331,12 +368,28 @@ export interface RootRouteChildren {
   IntegrationsRoute: typeof IntegrationsRouteWithChildren
   ReportsRoute: typeof ReportsRoute
   SettingsRoute: typeof SettingsRoute
+  TemplatesRoute: typeof TemplatesRoute
+  WhatsappFlowsRoute: typeof WhatsappFlowsRoute
   InboxIdRoute: typeof InboxIdRoute
   InboxIndexRoute: typeof InboxIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/whatsapp-flows': {
+      id: '/whatsapp-flows'
+      path: '/whatsapp-flows'
+      fullPath: '/whatsapp-flows'
+      preLoaderRoute: typeof WhatsappFlowsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/templates': {
+      id: '/templates'
+      path: '/templates'
+      fullPath: '/templates'
+      preLoaderRoute: typeof TemplatesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -384,6 +437,13 @@ declare module '@tanstack/react-router' {
       path: '/broadcasts'
       fullPath: '/broadcasts'
       preLoaderRoute: typeof BroadcastsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/audiences': {
+      id: '/audiences'
+      path: '/audiences'
+      fullPath: '/audiences'
+      preLoaderRoute: typeof AudiencesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/analytics': {
@@ -584,6 +644,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AgentsRoute: AgentsRouteWithChildren,
   AnalyticsRoute: AnalyticsRoute,
+  AudiencesRoute: AudiencesRoute,
   BroadcastsRoute: BroadcastsRoute,
   CampaignsRoute: CampaignsRouteWithChildren,
   ChannelsRoute: ChannelsRouteWithChildren,
@@ -591,6 +652,8 @@ const rootRouteChildren: RootRouteChildren = {
   IntegrationsRoute: IntegrationsRouteWithChildren,
   ReportsRoute: ReportsRoute,
   SettingsRoute: SettingsRoute,
+  TemplatesRoute: TemplatesRoute,
+  WhatsappFlowsRoute: WhatsappFlowsRoute,
   InboxIdRoute: InboxIdRoute,
   InboxIndexRoute: InboxIndexRoute,
 }

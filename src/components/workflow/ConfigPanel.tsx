@@ -1968,8 +1968,8 @@ function WhatsAppFreeformFields({
             {readyWorkflows.length === 0 && (
               <p className="text-[11px] text-muted-foreground">
                 Author + set to Ready first from{" "}
-                <Link to="/channels/whatsapp" className="underline hover:text-foreground">
-                  Channels → WhatsApp → Freeform Workflows
+                <Link to="/whatsapp-flows" className="underline hover:text-foreground">
+                  WhatsApp Flows
                 </Link>
                 .
               </p>
