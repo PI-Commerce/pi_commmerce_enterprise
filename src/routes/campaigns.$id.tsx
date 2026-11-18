@@ -5,6 +5,7 @@ import { WorkflowCanvas } from "@/components/workflow/WorkflowCanvas";
 import { BuilderTopBar } from "@/components/workflow/BuilderTopBar";
 import type { CampaignStatus } from "@/lib/campaign-types";
 import { EXAMPLE_CAMPAIGNS } from "@/lib/campaign-examples";
+import { getUserCampaign } from "@/lib/campaign-store";
 import { VERSION_HISTORY, makeVersion, type CampaignVersion } from "@/lib/campaign-versions";
 import {
   AlertDialog,
@@ -38,14 +39,19 @@ function CampaignBuilder() {
   const navigate = useNavigate();
   const isNew = id === "new";
   const example = EXAMPLE_CAMPAIGNS[id];
+  // User campaigns (e.g. workflows added from Pi Studio → Explore) are editable
+  // clones persisted in the campaign store. They're not `example`s, so they
+  // behave like a freshly-created campaign here (auto-promote to Ready when the
+  // graph validates, saveable, no seeded version history).
+  const userCampaign = getUserCampaign(id);
 
   const [name, setName] = useState(
     isNew
       ? (seedName?.trim() || "Untitled campaign")
-      : example?.name ?? "Dormant Trader Reactivation",
+      : example?.name ?? userCampaign?.name ?? "Dormant Trader Reactivation",
   );
   const [status, setStatus] = useState<CampaignStatus>(
-    isNew ? "draft" : example?.status ?? "draft",
+    isNew ? "draft" : example?.status ?? userCampaign?.status ?? "draft",
   );
   const [dirty, setDirty] = useState(false);
   const [validCount, setValidCount] = useState(0);

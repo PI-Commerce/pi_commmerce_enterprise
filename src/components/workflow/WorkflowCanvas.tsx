@@ -18,6 +18,7 @@ import type { WorkflowNodeData, NodeKind, CampaignStatus } from "@/lib/campaign-
 import { NODE_LABELS, SERIAL_PREFIX } from "@/lib/campaign-types";
 import { whatsappOutputs, freeformOutputs, completedOutput, chatOutputs, smsOutputs, rcsOutputs, apiOutcomeOutputs, deriveNodeOutcomeVariables } from "@/lib/wa-outputs";
 import { EXAMPLE_CAMPAIGNS } from "@/lib/campaign-examples";
+import { getUserCampaign } from "@/lib/campaign-store";
 import { elkLayout, type Point } from "@/lib/flow-layout";
 import { useRegion, localizeTzAbbrev, localizeCurrency } from "@/lib/region";
 import { ConfigPanel } from "./ConfigPanel";
@@ -126,15 +127,21 @@ export function WorkflowCanvas({
    *  pulse — but nodes are still clickable and show their config read-only. */
   previewOnly?: boolean;
 }) {
-  // Pre-built example campaigns ship their own authored graph; everything else
-  // (the existing demo campaigns) falls back to the shared seed graph.
+  // Graph source resolution (priority order):
+  //  1. User campaigns (e.g. workflows added from Pi Studio → Explore) carry an
+  //     editable, deep-cloned graph — these take precedence so "Add this
+  //     workflow" opens its own copy, not the shared example it came from.
+  //  2. Pre-built example campaigns ship their own authored (read-only) graph.
+  //  3. Everything else falls back to the shared seed graph.
+  const userCampaign = campaignId ? getUserCampaign(campaignId) : undefined;
   const example = campaignId ? EXAMPLE_CAMPAIGNS[campaignId] : undefined;
+  const source = userCampaign ?? example;
   const { tzAbbrev, symbol } = useRegion();
   const [nodes, setNodes, onNodesChange] = useNodesState(
-    isNew ? BLANK_NODES : example?.nodes ?? SEED_NODES,
+    isNew ? BLANK_NODES : source?.nodes ?? SEED_NODES,
   );
   const [edges, setEdges, onEdgesChange] = useEdgesState(
-    isNew ? BLANK_EDGES : example?.edges ?? SEED_EDGES,
+    isNew ? BLANK_EDGES : source?.edges ?? SEED_EDGES,
   );
   const [selected, setSelected] = useState<{ id: string; data: WorkflowNodeData } | null>(null);
   // Debounce for the "AI Chat must follow a WhatsApp reply" rejection toast —

@@ -8,7 +8,6 @@ import {
 } from "@/components/ui/select";
 import { MessageCircle, Link2, Unplug, Plus } from "lucide-react";
 import { WhatsAppOverview } from "@/components/integrations/WhatsAppOverview";
-import { WhatsAppTemplates } from "@/components/integrations/WhatsAppTemplates";
 import { WhatsAppFreeformWorkflows } from "@/components/integrations/WhatsAppFreeformWorkflows";
 import { WhatsAppCatalog } from "@/components/integrations/WhatsAppCatalog";
 import { WhatsAppEmbeddedSignup } from "@/components/integrations/WhatsAppEmbeddedSignup";
@@ -24,17 +23,18 @@ export const Route = createFileRoute("/channels/whatsapp")({
   head: () => ({ meta: [{ title: "WhatsApp Business · Pi Commerce Enterprise" }] }),
 });
 
-type Tab = "overview" | "templates" | "freeform" | "catalog";
+type Tab = "overview" | "freeform" | "catalog";
 
 /**
  * Channels → WhatsApp Business. A normal in-app page (keeps the sidebar): a
  * thin header with the channel name and lifecycle actions, then a compact
  * BM + WABA switcher pair (Meta's account tree lives here, not in the app
- * chrome — Pi Commerce is multi-channel), then two tabs — Overview and
- * Templates (Freeform is workspace-scoped and stays available regardless of
- * WABA selection). The switcher writes to the shared workspace session store,
- * so other WABA-scoped surfaces (Broadcasts, campaign nodes) inherit the
- * selection.
+ * chrome — Pi Commerce is multi-channel), then the channel surfaces: Overview,
+ * Freeform Workflows and Catalog. Message templates are no longer authored here
+ * — they live in **Pi Studio**, the single cross-channel template registry, so
+ * governance (Meta re-approval, status) has one home. The switcher writes to the
+ * shared workspace session store, so other WABA-scoped surfaces (Broadcasts,
+ * campaign nodes) inherit the selection.
  */
 function WhatsAppManage() {
   const connection = useWabaConnection();
@@ -50,7 +50,7 @@ function WhatsAppManage() {
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
                 <h1 className="text-[22px] font-semibold tracking-tight">WhatsApp Business</h1>
-                <p className="mt-1 text-sm text-muted-foreground">Manage your WhatsApp Business connection and message templates.</p>
+                <p className="mt-1 text-sm text-muted-foreground">Manage your WhatsApp Business connection. Message templates live in Pi Studio.</p>
               </div>
               {connection && (
                 <div className="flex shrink-0 items-center gap-2">
@@ -81,7 +81,6 @@ function WhatsAppManage() {
                     onChange={setTab}
                     tabs={[
                       { id: "overview", label: "Overview" },
-                      { id: "templates", label: "Templates" },
                       { id: "freeform", label: "Freeform Workflows" },
                       { id: "catalog", label: "Catalog" },
                     ]}
@@ -97,8 +96,6 @@ function WhatsAppManage() {
           {connection ? (
             tab === "overview" ? (
               <WhatsAppOverview data={connection} />
-            ) : tab === "templates" ? (
-              <WhatsAppTemplates waba={connection} />
             ) : tab === "freeform" ? (
               <WhatsAppFreeformWorkflows />
             ) : (

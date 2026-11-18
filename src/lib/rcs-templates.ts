@@ -270,6 +270,47 @@ export function mediaAspectHint(
   return spec.aspect;
 }
 
+/** The orientations a provider offers for a media type, in display order. */
+export function offeredOrientations(
+  provider: RcsProvider,
+  mediaType: RcsMediaType,
+): RcsCardOrientation[] {
+  return Object.keys(mediaKindSpec(provider, mediaType).orientations) as RcsCardOrientation[];
+}
+
+/**
+ * Clamp a media object to what the selected provider actually offers: a valid
+ * orientation, and a valid height/alignment for that orientation (cleared when
+ * the dimension doesn't apply, e.g. JIO vertical image has neither). The video
+ * thumbnail is dropped for images or when the provider doesn't take one.
+ * Source/url/fileName are preserved. This is the single place the UI leans on to
+ * stay spec-correct as the provider, media type or orientation changes — so a
+ * merchant can never build a shape the provider would reject.
+ */
+export function reconcileCardMedia(provider: RcsProvider, media: RcsMedia): RcsMedia {
+  const kind = mediaKindSpec(provider, media.mediaType);
+  const orientations = Object.keys(kind.orientations) as RcsCardOrientation[];
+  const orientation = orientations.includes(media.orientation) ? media.orientation : orientations[0];
+  const spec = kind.orientations[orientation]!;
+
+  let height = media.height;
+  if (spec.heights?.length) height = spec.heights.some((h) => h.key === height) ? height : spec.heights[0].key;
+  else height = undefined;
+
+  let alignment = media.alignment;
+  if (spec.alignments?.length) alignment = spec.alignments.some((a) => a.key === alignment) ? alignment : spec.alignments[0].key;
+  else alignment = undefined;
+
+  const thumbnail = media.mediaType === "VIDEO" && kind.thumbnail ? media.thumbnail : undefined;
+
+  return { ...media, orientation, height, alignment, thumbnail };
+}
+
+/** A fresh, provider-valid media object (image, first offered orientation). */
+export function defaultCardMedia(provider: RcsProvider): RcsMedia {
+  return reconcileCardMedia(provider, { mediaType: "IMAGE", orientation: "VERTICAL", source: "url" });
+}
+
 /* --------------------------- Variables --------------------------- */
 
 /** Distinct named `{{var}}` placeholders in first-appearance order. */

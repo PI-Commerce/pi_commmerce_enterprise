@@ -1538,8 +1538,8 @@ function WhatsAppCore({
   // Media-header templates (IMAGE / VIDEO / DOCUMENT) need one URL per lead, on top
   // of the usual text-variable mapping. Meta accepts either a public URL or an
   // uploaded media ID — we support the URL path only for now.
-  const mediaFormat: Exclude<TemplateFormat, "TEXT"> | null =
-    template && template.format !== "TEXT" ? template.format : null;
+  const mediaFormat: Exclude<TemplateFormat, "TEXT" | "CAROUSEL"> | null =
+    template && template.format !== "TEXT" && template.format !== "CAROUSEL" ? template.format : null;
   const waMediaUrl: PresetVarMap = config?.waMediaUrl ?? { v: "media_url", def: "", mode: "variable" };
   const mediaConstantError =
     mediaFormat && waMediaUrl.mode === "constant" && waMediaUrl.def.trim()

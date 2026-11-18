@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReportsRouteImport } from './routes/reports'
+import { Route as PiStudioRouteImport } from './routes/pi-studio'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
 import { Route as DeveloperRouteImport } from './routes/developer'
 import { Route as ChannelsRouteImport } from './routes/channels'
@@ -43,6 +44,11 @@ const SettingsRoute = SettingsRouteImport.update({
 const ReportsRoute = ReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PiStudioRoute = PiStudioRouteImport.update({
+  id: '/pi-studio',
+  path: '/pi-studio',
   getParentRoute: () => rootRouteImport,
 } as any)
 const IntegrationsRoute = IntegrationsRouteImport.update({
@@ -171,6 +177,7 @@ export interface FileRoutesByFullPath {
   '/channels': typeof ChannelsRouteWithChildren
   '/developer': typeof DeveloperRoute
   '/integrations': typeof IntegrationsRouteWithChildren
+  '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
   '/agents/$id': typeof AgentsIdRoute
@@ -194,6 +201,7 @@ export interface FileRoutesByTo {
   '/analytics': typeof AnalyticsRoute
   '/broadcasts': typeof BroadcastsRoute
   '/developer': typeof DeveloperRoute
+  '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
   '/agents/$id': typeof AgentsIdRoute
@@ -222,6 +230,7 @@ export interface FileRoutesById {
   '/channels': typeof ChannelsRouteWithChildren
   '/developer': typeof DeveloperRoute
   '/integrations': typeof IntegrationsRouteWithChildren
+  '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
   '/agents/$id': typeof AgentsIdRoute
@@ -251,6 +260,7 @@ export interface FileRouteTypes {
     | '/channels'
     | '/developer'
     | '/integrations'
+    | '/pi-studio'
     | '/reports'
     | '/settings'
     | '/agents/$id'
@@ -274,6 +284,7 @@ export interface FileRouteTypes {
     | '/analytics'
     | '/broadcasts'
     | '/developer'
+    | '/pi-studio'
     | '/reports'
     | '/settings'
     | '/agents/$id'
@@ -301,6 +312,7 @@ export interface FileRouteTypes {
     | '/channels'
     | '/developer'
     | '/integrations'
+    | '/pi-studio'
     | '/reports'
     | '/settings'
     | '/agents/$id'
@@ -329,6 +341,7 @@ export interface RootRouteChildren {
   ChannelsRoute: typeof ChannelsRouteWithChildren
   DeveloperRoute: typeof DeveloperRoute
   IntegrationsRoute: typeof IntegrationsRouteWithChildren
+  PiStudioRoute: typeof PiStudioRoute
   ReportsRoute: typeof ReportsRoute
   SettingsRoute: typeof SettingsRoute
   InboxIdRoute: typeof InboxIdRoute
@@ -349,6 +362,13 @@ declare module '@tanstack/react-router' {
       path: '/reports'
       fullPath: '/reports'
       preLoaderRoute: typeof ReportsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pi-studio': {
+      id: '/pi-studio'
+      path: '/pi-studio'
+      fullPath: '/pi-studio'
+      preLoaderRoute: typeof PiStudioRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/integrations': {
@@ -589,6 +609,7 @@ const rootRouteChildren: RootRouteChildren = {
   ChannelsRoute: ChannelsRouteWithChildren,
   DeveloperRoute: DeveloperRoute,
   IntegrationsRoute: IntegrationsRouteWithChildren,
+  PiStudioRoute: PiStudioRoute,
   ReportsRoute: ReportsRoute,
   SettingsRoute: SettingsRoute,
   InboxIdRoute: InboxIdRoute,

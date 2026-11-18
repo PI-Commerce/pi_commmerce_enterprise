@@ -1,0 +1,266 @@
+import { useEffect, useRef, useState } from "react";
+import { Sparkles, Wand2, Check, RefreshCw, Palette } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
+import { Label } from "@/components/ui/label";
+import {
+  Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
+} from "@/components/ui/select";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+import { useBrandKit } from "@/lib/studio-brand";
+import {
+  generateCandidates, estimateImageBytes,
+  type GenFormat, type GenCandidate,
+} from "@/lib/studio-generate";
+import {
+  formatBytes, todayLabel, upsertStudioAsset, type StudioAsset,
+} from "@/lib/studio-assets";
+import { logStudioEvent, CURRENT_USER } from "@/lib/studio-audit";
+
+/** A couple of starter prompts so an empty panel isn't a blank page. */
+const PROMPT_SUGGESTIONS = [
+  "Festive Diwali sale, warm glow",
+  "Clean welcome banner for new customers",
+  "Bold flash-sale background",
+];
+
+/**
+ * The shared AI-generation surface. Used in two places — the Assets page
+ * (via {@link GenerateAssetDialog}) and inside the template editor's
+ * {@link AssetPicker} — so both entry points produce identical, on-brand,
+ * channel-spec-correct images from one code path.
+ *
+ * The two things that make this *ours* rather than a generic image model are
+ * surfaced right in the UI: a **brand toggle** (every candidate is drawn from the
+ * merchant's palette + wordmark) and a **format select** carrying the exact
+ * channel spec (so a WhatsApp header can't come out at the wrong aspect ratio).
+ * Images are text-light by design — the offer copy lives in the channel's own
+ * text fields, so we generate brand *scenes*, not baked-in promo text.
+ *
+ * On pick, the chosen candidate is saved into the shared asset library with
+ * provenance (`aiGenerated` + `prompt`) and an audit event, then handed back via
+ * {@link onPicked} so the caller can attach it or just close.
+ */
+export function AssetGeneratePanel({
+  formats,
+  defaultFormatId,
+  tags,
+  validUntil,
+  onPicked,
+}: {
+  /** Target sizes offered in the format select (channel-scoped by the caller). */
+  formats: GenFormat[];
+  /** Pre-selected format; defaults to the first in `formats`. */
+  defaultFormatId?: string;
+  /** Tags stamped onto any saved asset (e.g. the dialog's tag input). */
+  tags?: string[];
+  /** Freshness date stamped onto any saved asset. */
+  validUntil?: string;
+  /** Called after a candidate is saved to the library. */
+  onPicked: (asset: StudioAsset) => void;
+}) {
+  const brand = useBrandKit();
+  const [prompt, setPrompt] = useState("");
+  const [useBrand, setUseBrand] = useState(true);
+  const [formatId, setFormatId] = useState(defaultFormatId ?? formats[0]?.id ?? "");
+  const [loading, setLoading] = useState(false);
+  const [candidates, setCandidates] = useState<GenCandidate[]>([]);
+  const reqId = useRef(0);
+
+  const format = formats.find((f) => f.id === formatId) ?? formats[0];
+
+  // Keep the selected format valid if the caller's format list changes.
+  useEffect(() => {
+    if (!formats.some((f) => f.id === formatId)) {
+      setFormatId(defaultFormatId ?? formats[0]?.id ?? "");
+    }
+  }, [formats, formatId, defaultFormatId]);
+
+  const run = async () => {
+    const p = prompt.trim();
+    if (!p) {
+      toast.info("Describe the image you want to generate");
+      return;
+    }
+    if (!format) return;
+    const myReq = ++reqId.current;
+    setLoading(true);
+    setCandidates([]);
+    const list = await generateCandidates({ prompt: p, brand, useBrand, format });
+    // Ignore stale responses if the user changed inputs and re-ran.
+    if (myReq !== reqId.current) return;
+    setCandidates(list);
+    setLoading(false);
+  };
+
+  const pick = (c: GenCandidate) => {
+    const asset: StudioAsset = {
+      id: `asset_gen_${Date.now().toString(36)}`,
+      name: `${slug(prompt) || "generated"}-${format?.id ?? "image"}.svg`,
+      kind: "image",
+      mime: "image/svg+xml",
+      sizeBytes: estimateImageBytes(c.width, c.height),
+      width: c.width,
+      height: c.height,
+      tags: tags && tags.length ? [...tags] : ["ai-generated"],
+      validUntil: validUntil?.trim() || undefined,
+      url: c.dataUrl,
+      aiGenerated: true,
+      prompt: prompt.trim(),
+      createdBy: CURRENT_USER,
+      createdAt: todayLabel(),
+    };
+    upsertStudioAsset(asset);
+    logStudioEvent({
+      action: "created",
+      entity: "asset",
+      entityName: asset.name,
+      detail: `AI-generated · ${format?.label ?? `${c.width}×${c.height}`}`,
+    });
+    toast.success("Added to the library", {
+      description: `${format?.label ?? "Image"} · ${formatBytes(asset.sizeBytes)}`,
+    });
+    onPicked(asset);
+  };
+
+  return (
+    <div className="space-y-4">
+      {/* Prompt */}
+      <div className="space-y-1.5">
+        <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Describe the image
+        </Label>
+        <Textarea
+          value={prompt}
+          onChange={(e) => setPrompt(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); run(); }
+          }}
+          placeholder="e.g. Festive Diwali sale banner with warm lights"
+          rows={2}
+          className="resize-none text-sm"
+        />
+        <div className="flex flex-wrap gap-1.5">
+          {PROMPT_SUGGESTIONS.map((s) => (
+            <button
+              key={s}
+              type="button"
+              onClick={() => setPrompt(s)}
+              className="rounded-full border border-border bg-secondary/50 px-2 py-0.5 text-[11px] text-muted-foreground transition-colors hover:border-foreground/30 hover:text-foreground"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Controls row */}
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-44 flex-1 space-y-1.5">
+          <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Format
+          </Label>
+          <Select value={formatId} onValueChange={setFormatId}>
+            <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+            <SelectContent>
+              {formats.map((f) => (
+                <SelectItem key={f.id} value={f.id}>
+                  {f.label} <span className="text-muted-foreground">· {f.width}×{f.height}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {format && (
+            <p className="text-[11px] text-muted-foreground">{format.hint}</p>
+          )}
+        </div>
+
+        <Button onClick={run} disabled={loading} className="h-9 gap-1.5">
+          {loading
+            ? <><RefreshCw className="h-4 w-4 animate-spin" /> Generating…</>
+            : candidates.length
+              ? <><RefreshCw className="h-4 w-4" /> Regenerate</>
+              : <><Wand2 className="h-4 w-4" /> Generate</>}
+        </Button>
+      </div>
+
+      {/* Brand toggle */}
+      <div className="flex items-start gap-3 rounded-lg border border-border bg-secondary/30 px-3 py-2.5">
+        <Switch id="gen-use-brand" checked={useBrand} onCheckedChange={setUseBrand} className="mt-0.5" />
+        <div className="min-w-0 flex-1">
+          <Label htmlFor="gen-use-brand" className="flex items-center gap-1.5 text-[13px] font-medium">
+            <Palette className="h-3.5 w-3.5 text-muted-foreground" />
+            On-brand ({brand.brandName})
+          </Label>
+          <p className="mt-0.5 text-[11px] text-muted-foreground">
+            Draw every candidate from your brand palette and wordmark. Turn off for a neutral look.
+          </p>
+          {useBrand && (
+            <div className="mt-1.5 flex items-center gap-1">
+              {brand.palette.slice(0, 6).map((c, i) => (
+                <span
+                  key={`${c}-${i}`}
+                  className="h-4 w-4 rounded-full border border-border"
+                  style={{ backgroundColor: c }}
+                  title={c}
+                />
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Candidates */}
+      {loading ? (
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, i) => (
+            <div
+              key={i}
+              className="aspect-square animate-pulse rounded-lg border border-border bg-secondary/50"
+            />
+          ))}
+        </div>
+      ) : candidates.length > 0 ? (
+        <div className="space-y-1.5">
+          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+            Pick a candidate to add to the library
+          </p>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {candidates.map((c) => (
+              <button
+                key={c.id}
+                onClick={() => pick(c)}
+                className="group relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/30 focus:outline-none focus:ring-2 focus:ring-ring"
+              >
+                <span className="flex aspect-square items-center justify-center bg-secondary/40">
+                  <img src={c.dataUrl} alt="Generated candidate" className="h-full w-full object-cover" />
+                </span>
+                <span className="absolute inset-0 hidden place-items-center bg-foreground/10 group-hover:grid">
+                  <span className="inline-flex items-center gap-1 rounded-full bg-background px-2.5 py-1 text-[11px] font-medium text-foreground shadow">
+                    <Check className="h-3.5 w-3.5" /> Use
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="grid place-items-center rounded-xl border border-dashed border-border px-4 py-10 text-center">
+          <Sparkles className="mb-2 h-6 w-6 text-muted-foreground/50" />
+          <p className="text-[13px] font-medium text-foreground">Generate on-brand visuals</p>
+          <p className="mt-0.5 max-w-sm text-[11.5px] text-muted-foreground">
+            Describe a scene and we'll compose candidates from your brand kit, sized to the exact
+            channel spec. Text stays in the message — these are clean brand backgrounds.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Lowercase, hyphenated filename stub from a prompt. */
+function slug(s: string): string {
+  return s.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 40);
+}

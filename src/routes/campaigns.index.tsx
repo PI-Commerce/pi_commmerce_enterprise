@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AppShell, PageHeader } from "@/components/app/AppShell";
 import { PageTabs } from "@/components/app/Tabs";
 import { Button } from "@/components/ui/button";
@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { STATUS_TONE, type CampaignStatus } from "@/lib/campaign-types";
 import { EXAMPLE_CAMPAIGN_NAMES, EXAMPLE_CAMPAIGNS } from "@/lib/campaign-examples";
+import { useUserCampaigns } from "@/lib/campaign-store";
 import { lockFreeformWorkflow } from "@/lib/freeform-types";
 import { CreateRunDialog, type CampaignOption, type CreateRunPayload } from "@/components/workflow/CreateRunDialog";
 import { CSV_LIBRARY, makeCsvAsset, type CsvAsset } from "@/lib/data-library";
@@ -87,10 +88,6 @@ const EXAMPLE_ROWS: CampaignRow[] = EXAMPLE_CAMPAIGN_NAMES.map((e, i) => ({
   activeRuns: e.status === "ready" ? RUN_SEED[i % RUN_SEED.length] : 0,
 }));
 
-// Only the sales-team example library is shown — older demo campaigns were
-// retired so the platform stays contextual to these examples end-to-end.
-const INITIAL: CampaignRow[] = [...EXAMPLE_ROWS];
-
 const STATES: CampaignStatus[] = ["draft", "ready"];
 
 const LAST_RUN_META: Record<LastRunStatus, { icon: typeof CircleDashed; tone: string; label: string }> = {
@@ -148,7 +145,25 @@ type Tab = "data" | "campaigns" | "runs";
 function CampaignList() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("campaigns");
-  const [rows] = useState<CampaignRow[]>(INITIAL);
+  // User-created campaigns (e.g. workflows added from Pi Studio → Explore) are
+  // merged above the sales-team example library, newest first, so an added
+  // workflow appears at the top of the list immediately.
+  const userCampaigns = useUserCampaigns();
+  const rows = useMemo<CampaignRow[]>(() => {
+    const userRows: CampaignRow[] = userCampaigns.map((c) => ({
+      id: c.id,
+      name: c.name,
+      state: c.status,
+      createdAt: "Just now",
+      createdAtTs: c.createdAtTs,
+      lastEdited: "just now",
+      lastEditedTs: c.createdAtTs,
+      runType: "one-time",
+      lastRun: "—",
+      activeRuns: 0,
+    }));
+    return [...userRows, ...EXAMPLE_ROWS];
+  }, [userCampaigns]);
 
   // Data library (CSV library tab — scope C1–C3). Shared source of truth with
   // the Run modal's "select previously uploaded CSV" dropdown (WS6).
