@@ -28,6 +28,7 @@ import type { WorkflowNodeData, NodeKind, PresetConfig, PresetBranch, PresetCond
 import { NODE_LABELS, SAMPLE_WORKFLOW_VARIABLES, branchConditions } from "@/lib/campaign-types";
 import { useTemplates, saveTemplate } from "@/lib/template-store";
 import { TemplateForm } from "@/components/integrations/WhatsAppTemplates";
+import { NumberPicker } from "@/components/inbound/NumberPicker";
 import { useWabaConnection } from "@/lib/waba-store";
 import { DEMO_RESULT } from "@/lib/waba-onboarding";
 import { Section, Field, SelectLike } from "./config-primitives";
@@ -256,6 +257,9 @@ export function ConfigPanel({ node, readOnly, onClose, onChange, onDelete, onDup
      QR link, a webhook event — so it carries real config and leaves the group. It is
      still not deletable; that is enforced on the canvas, not by this flag. */
   const isSystem = data.kind === "start" || data.kind === "end";
+  /* See the panel body: the trigger's name is not the question somebody opened this
+     panel to answer, so it goes last. */
+  const namesLast = data.kind === "inboundTrigger";
   // Preset/example nodes render the *real* editor for this kind, hydrated from
   // data.config — so it looks fully configured AND its dropdowns/inputs are live
   // (the user can open and explore them). We only neuter onChange so the stateful
@@ -295,8 +299,18 @@ export function ConfigPanel({ node, readOnly, onClose, onChange, onDelete, onDup
         </div>
 
         <div className="scrollbar-thin flex-1 overflow-y-auto px-5 py-5 space-y-5">
-          <NameField data={data} readOnly={ro} onChange={safeChange} />
-          {!isSystem && <DescriptionField data={data} readOnly={ro} onChange={safeChange} />}
+          {/* The inbound trigger is the one node whose name is not a decision: there
+              is exactly one per graph, it cannot be deleted, and it arrives named.
+              Leading with Name and Description there pushes the only question that
+              matters — what starts this — below the fold. So the trigger gets them
+              last, folded away; every other node keeps them first, where a node
+              somebody just dropped does need naming. */}
+          {!namesLast && (
+            <>
+              <NameField data={data} readOnly={ro} onChange={safeChange} />
+              {!isSystem && <DescriptionField data={data} readOnly={ro} onChange={safeChange} />}
+            </>
+          )}
           {isSystem ? (
             <div className="flex items-start gap-2.5 rounded-lg bg-muted px-3.5 py-3 text-[13px] text-muted-foreground">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -308,6 +322,18 @@ export function ConfigPanel({ node, readOnly, onClose, onChange, onDelete, onDup
             </div>
           ) : (
             <NodeFields data={data} readOnly={ro} onChange={safeChange} />
+          )}
+          {namesLast && (
+            <details className="group border-t border-border pt-4">
+              <summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground">
+                <span>Name and label</span>
+                <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="mt-3 space-y-4">
+                <NameField data={data} readOnly={ro} onChange={safeChange} />
+                <DescriptionField data={data} readOnly={ro} onChange={safeChange} />
+              </div>
+            </details>
           )}
         </div>
 
@@ -1154,6 +1180,9 @@ export function InboundTriggerFields({ config, readOnly, mark, onChange }: { con
   /* Stamped by the builder alongside `channel` — the printable link needs the
      number it points at, and only the entry point knows it. */
   const address = (config?.address as string | undefined) ?? "";
+  /* The whole binding, for the picker below. Falls back to the primary so an
+     entry point saved before the picker moved here still shows its number. */
+  const bound = (config?.addresses as string[] | undefined) ?? (address ? [address] : []);
   const offered = TRIGGER_KINDS_BY_CHANNEL[channel] ?? ["any_message"];
   /* A set now, not one. Tolerates the single-kind shape stored before multiselect
      so an existing entry point opens on what it actually does. */
@@ -1194,7 +1223,12 @@ export function InboundTriggerFields({ config, readOnly, mark, onChange }: { con
     : kinds.includes("keyword") && keywords.length === 0 ? "Add at least one keyword"
     : kinds.includes("webhook") && events.length > 0 && !eventPath.trim()
       ? "Name the field the event comes from"
-      : undefined;
+      /* A claim another entry point already takes on the same number. Stamped by
+         the builder, which is the only place that holds the draft and its saved
+         siblings at once. It reads as a normal field error because that is what
+         it is: this trigger, as configured, can never fire. Finding that out in
+         the Routing tab afterwards is finding out too late. */
+      : (config?.routingConflict as string | undefined) || undefined;
 
   const samplePaths = useMemo(() => leafPaths(sample), [sample]);
 
@@ -1284,6 +1318,26 @@ export function InboundTriggerFields({ config, readOnly, mark, onChange }: { con
 
   return (
     <>
+      {/* Where, before what. An entry point bound to no number can never fire
+          whatever its kinds say, and the picker used to sit in the builder's top
+          bar — configuration in the chrome, away from the kinds it interacts
+          with, and unlike anything in the campaign builder. */}
+      <Section title={channel === "whatsapp" ? "Listens on" : "Bound to"}>
+        {channel === "whatsapp" ? (
+          <NumberPicker
+            value={bound}
+            onChange={(next) => onChange({ config: { ...config, addresses: next, address: next[0] ?? "" } })}
+          />
+        ) : (
+          /* Voice binds a DID and webhook a URL. Neither is in the number
+             registry, and neither can be created in v1 — shown as what it is
+             rather than offered a list of the wrong kind of address. */
+          <span className="inline-flex max-w-full truncate rounded-md border border-border bg-secondary px-2.5 py-1.5 font-mono text-[12px] text-muted-foreground">
+            {bound[0] ?? "Not bound"}
+          </span>
+        )}
+      </Section>
+
       <Section title="Starts when">
         <div className="space-y-2">
           {offered.map((k) => {
@@ -1304,11 +1358,17 @@ export function InboundTriggerFields({ config, readOnly, mark, onChange }: { con
                     checked={on}
                     onCheckedChange={() => toggleKind(k)}
                   />
-                  <span className="min-w-0 flex-1">
+                  {/* The explanation is shown only while a kind is ticked. Unticked,
+                      it is four paragraphs a reader has already read once, pushing the
+                      configuration they came for below the fold; the title alone names
+                      the choice, and `title` keeps the full text a hover away. */}
+                  <span className="min-w-0 flex-1" title={TRIGGER_KIND_INFO[k]}>
                     <span className="block text-[12.5px] font-medium">{TRIGGER_KIND_LABEL[k]}</span>
-                    <span className="block text-[11px] leading-snug text-muted-foreground">
-                      {TRIGGER_KIND_INFO[k]}
-                    </span>
+                    {on && (
+                      <span className="block text-[11px] leading-snug text-muted-foreground">
+                        {TRIGGER_KIND_INFO[k]}
+                      </span>
+                    )}
                   </span>
                   {/* Which kind's own options the sections below are editing. Only
                       offered once more than one kind is on, because with one there is
@@ -1735,8 +1795,16 @@ export function InboundTriggerFields({ config, readOnly, mark, onChange }: { con
         </>
       )}
 
-      <Section title="Publishes">
-        <div className="flex flex-wrap gap-1.5">
+      {/* Reference, not configuration: consulted when wiring a branch, never edited
+          here. Open it costs one click; leaving it open costs every author the
+          scroll past it on every visit. The count is on the summary so the list is
+          still countable while closed. */}
+      <details className="group border-t border-border pt-4">
+        <summary className="flex cursor-pointer list-none items-center justify-between text-[11px] font-medium uppercase tracking-wider text-muted-foreground hover:text-foreground">
+          <span>Publishes {triggerVariables(channel, kinds, outs).length} variables</span>
+          <ChevronDown className="h-3.5 w-3.5 transition-transform group-open:rotate-180" />
+        </summary>
+        <div className="mt-3 flex flex-wrap gap-1.5">
           {triggerVariables(channel, kinds, outs).map((v) => (
             <span key={v.key} className="rounded border border-border bg-secondary px-1.5 py-0.5 font-mono text-[11px] text-muted-foreground">
               {v.key}
@@ -1747,7 +1815,7 @@ export function InboundTriggerFields({ config, readOnly, mark, onChange }: { con
           What downstream conditions can branch on. Changing the kind changes this list —
           a branch testing a variable this trigger does not publish can never be taken.
         </p>
-      </Section>
+      </details>
     </>
   );
 }

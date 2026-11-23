@@ -370,12 +370,30 @@ export type PresetConfig = {
    */
   triggerLinks?: { id: string; label: string; token: string; prefill: string }[];
   /**
-   * The entry point's bound number, stamped onto the trigger by the builder.
+   * The entry point's primary bound number, stamped onto the trigger by the builder.
    *
    * Only the tracked-link section needs it, and only to build the `wa.me` URL it
-   * tells the author to publish.
+   * tells the author to publish. Derived from {@link addresses} — the first one.
    */
   address?: string;
+  /**
+   * Every number this entry point listens on, owned by the trigger node.
+   *
+   * The picker lives on the node rather than in the builder's chrome: it is
+   * configuration, and it belongs beside the trigger kinds it interacts with.
+   * The builder lifts changes back onto the entry point, which is what routing
+   * resolves against and what `saveEntryPoint` persists.
+   */
+  addresses?: string[];
+  /**
+   * `inboundTrigger` only — why this trigger can never fire, if it can't.
+   *
+   * Computed by the builder against the saved entry points on the same number
+   * and stamped down, because only the builder holds the unsaved draft and its
+   * siblings together. The panel folds it into the node's own error so a claim
+   * another entry point already takes reads like any other validation failure.
+   */
+  routingConflict?: string;
       /**
    * `webhook` only — where the event name lives in the posted body, as a dotted path
    * (`type`, `data.event`). Without it we would have to guess, and every sender names

@@ -20,12 +20,16 @@ export const Route = createFileRoute("/inbound/$id")({
   // Channel is fixed at creation: it decides which signals the trigger publishes
   // and which agents can answer, so it is chosen before the editor opens rather
   // than being switchable underneath an already-configured entry point.
-  validateSearch: (s: Record<string, unknown>): { channel?: InboundChannel } => ({
+  // `name` and `description` ride along from the create dialog, so the builder
+  // opens on a named entry point rather than an untitled one.
+  validateSearch: (s: Record<string, unknown>): { channel?: InboundChannel; name?: string; description?: string } => ({
     channel:
       s.channel === "voice" ? "voice"
       : s.channel === "webhook" ? "webhook"
       : s.channel === "whatsapp" ? "whatsapp"
       : undefined,
+    name: typeof s.name === "string" ? s.name : undefined,
+    description: typeof s.description === "string" ? s.description : undefined,
   }),
   head: ({ params }) => ({
     meta: [
@@ -37,7 +41,7 @@ export const Route = createFileRoute("/inbound/$id")({
 
 function InboundBuilderRoute() {
   const { id } = Route.useParams();
-  const { channel } = Route.useSearch();
+  const { channel, name: seedName, description: seedDescription } = Route.useSearch();
   const navigate = useNavigate();
   const isNew = id === "new";
 
@@ -50,8 +54,8 @@ function InboundBuilderRoute() {
     const ch: InboundChannel = channel ?? "whatsapp";
     return {
       id: newEntryPointId(),
-      name: "",
-      description: "",
+      name: seedName ?? "",
+      description: seedDescription ?? "",
       channel: ch,
       addresses: [],
       status: "draft",

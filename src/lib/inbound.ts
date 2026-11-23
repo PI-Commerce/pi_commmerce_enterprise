@@ -645,11 +645,127 @@ export type EntryPoint = {
    */
   routeOrder?: number;
   createdAt: string;
+  /**
+   * The version answering arrivals right now, frozen at publish.
+   *
+   * The fields above are the *draft* — what the builder edits. This is what the
+   * resolver reads. The two are separate because editing a live entry point must
+   * not change what customers are getting mid-edit: a half-rewired graph saved at
+   * 3pm would otherwise start answering real people at 3pm. The draft becomes the
+   * published version only when somebody publishes it.
+   *
+   * Absent on an entry point that has never been published, which is why `status`
+   * alone cannot tell you whether anything is being served.
+   */
+  published?: PublishedEntryPoint;
+  /** Append-only, newest last. Read-only in v1 — see {@link publishEntryPoint}. */
+  versions?: EntryPointVersion[];
+};
+
+/** A snapshot of what was live, taken at publish. */
+export type PublishedEntryPoint = {
+  version: number;
+  /** ISO, for sorting. The display string lives on the version record. */
+  at: string;
+  addresses: string[];
+  graph: InboundGraph;
+};
+
+export type EntryPointVersion = {
+  id: string;
+  version: number;
+  createdTs: number;
+  /** Pre-formatted for the timeline. */
+  createdAt: string;
+  author: string;
+  trigger: "created" | "edit";
+  summary: string;
 };
 
 /** The number to show when there is room for one. */
 export function primaryAddress(ep: { addresses: string[] }): string {
   return ep.addresses[0] ?? "";
+}
+
+/* ─────────────────────────────── Lifecycle ──────────────────────────────────
+ *
+ * draft ──publish──▶ live ◀──resume── paused
+ *   ▲                  │                ▲
+ *   └── (never ────────┴────pause───────┘
+ *        published)
+ *
+ * `status` says what the author intends; `published` says whether anything is
+ * actually being served. A live entry point with unpublished edits is serving its
+ * published version and holding the draft — the state the whole model exists for.
+ */
+
+/** Whether this entry point is answering arrivals at all. */
+export function servesTraffic(ep: EntryPoint): boolean {
+  return ep.status === "live" && !!ep.published;
+}
+
+/**
+ * What the resolver should read: the published version when there is one.
+ *
+ * Returned as an `EntryPoint` so every routing helper keeps working unchanged —
+ * they all read `addresses` and `graph`, and this swaps those two for the
+ * published pair without the callers needing to know.
+ */
+export function servedVersion(ep: EntryPoint): EntryPoint {
+  return ep.published
+    ? { ...ep, addresses: ep.published.addresses, graph: ep.published.graph }
+    : ep;
+}
+
+/** Whether the draft has moved away from what is live. */
+export function hasUnpublishedChanges(ep: EntryPoint): boolean {
+  if (!ep.published) return false;
+  return JSON.stringify({ a: ep.addresses, g: ep.graph })
+    !== JSON.stringify({ a: ep.published.addresses, g: ep.published.graph });
+}
+
+const VERSION_AUTHOR = "Mayank Ansal";
+
+/** "Nov 18, 2026 · 12:04 PM" — the campaign timeline's format, so the two match. */
+export function fmtEntryPointVersion(ts: number): string {
+  const d = new Date(ts);
+  return `${d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })} · ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}`;
+}
+
+/**
+ * Promote the draft to live, appending a version.
+ *
+ * The snapshot is deep-copied rather than referenced: the builder keeps editing
+ * the same graph object afterwards, and a shared reference would let the next
+ * keystroke silently rewrite what is already published.
+ */
+export function publishEntryPoint(ep: EntryPoint): EntryPoint {
+  const ts = Date.now();
+  const version = (ep.published?.version ?? 0) + 1;
+  const next: EntryPoint = {
+    ...ep,
+    status: "live",
+    published: {
+      version,
+      at: new Date(ts).toISOString(),
+      addresses: [...ep.addresses],
+      graph: JSON.parse(JSON.stringify(ep.graph)) as InboundGraph,
+    },
+    versions: [
+      ...(ep.versions ?? []),
+      {
+        id: `epver_${version}_${ts}`,
+        version,
+        createdTs: ts,
+        createdAt: fmtEntryPointVersion(ts),
+        author: VERSION_AUTHOR,
+        trigger: version === 1 ? "created" : "edit",
+        summary: version === 1 ? "Published" : "Published changes",
+      },
+    ],
+  };
+  saveEntryPoint(next);
+  return next;
 }
 
 /* ───────────────────────── Routing across entry points ──────────────────────── */
@@ -728,7 +844,11 @@ export function defaultRouteOrder(kinds: TriggerKind[]): number {
 /** Group every entry point by the address it binds, resolved into routing order. */
 export function routingByAddress(eps: EntryPoint[]): NumberRouting[] {
   const byAddress = new Map<string, EntryPoint[]>();
-  for (const ep of eps) {
+  /* What is actually being served, not what is being drafted. An entry point that
+     is paused, or whose edits are unpublished, routes as the version customers are
+     reaching — anything else would make this view a description of somebody's
+     unsaved intentions rather than of the system. */
+  for (const ep of eps.filter(servesTraffic).map(servedVersion)) {
     /* Listed under every number it binds. The same entry point can be a claim on
        one number and shadowed on another, which is why the conflicts below are
        computed per address rather than per entry point. */
@@ -2049,7 +2169,39 @@ export function computeSessionMetrics(sessions: Session[]): SessionMetrics {
 // Same pattern as `agent-data` / `template-store`: module-level `current` +
 // listeners, so an edited entry point is live everywhere without a reload.
 
-let entryPoints: EntryPoint[] = [...SEED_ENTRY_POINTS];
+/**
+ * Seeded entry points arrive as drafts, because the seed describes a journey, not
+ * a release. Anything seeded live or paused has been published at least once by
+ * definition — so give it a published snapshot of its own graph and a history to
+ * match, rather than leaving six literals to carry a copy of themselves.
+ *
+ * Without this, every seeded entry point would serve nothing: `servesTraffic`
+ * requires a published version, and the prototype would open with dead routing.
+ */
+let entryPoints: EntryPoint[] = SEED_ENTRY_POINTS.map((ep) => {
+  if (ep.status === "draft") return ep;
+  /* Back-dated so the timeline does not claim every entry point was published the
+     moment the page loaded. Spaced by id so the order is stable across reloads. */
+  const ts = Date.now() - (2 + (ep.id.length % 5)) * 86_400_000;
+  return {
+    ...ep,
+    published: {
+      version: 1,
+      at: new Date(ts).toISOString(),
+      addresses: [...ep.addresses],
+      graph: JSON.parse(JSON.stringify(ep.graph)) as InboundGraph,
+    },
+    versions: [{
+      id: `epver_1_${ts}`,
+      version: 1,
+      createdTs: ts,
+      createdAt: fmtEntryPointVersion(ts),
+      author: VERSION_AUTHOR,
+      trigger: "created" as const,
+      summary: "Published",
+    }],
+  };
+});
 const listeners = new Set<() => void>();
 
 function emit() {

@@ -15,9 +15,11 @@ import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Search, Plus, MessageCircle, Phone, ChevronRight, Webhook, Sparkles } from "lucide-react";
+  Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { Search, Plus, MessageCircle, Phone, ChevronRight, Webhook, Sparkles, Check } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useAgents } from "@/lib/agent-data";
 import {
@@ -93,6 +95,7 @@ function EntryPointsTab() {
   const eps = useEntryPoints();
   const [query, setQuery] = useState("");
   const [fChannel, setFChannel] = useState<"all" | "whatsapp" | "voice">("all");
+  const [creating, setCreating] = useState(false);
 
   const rows = eps.filter((e) => {
     if (fChannel !== "all" && e.channel !== fChannel) return false;
@@ -126,29 +129,9 @@ function EntryPointsTab() {
             { value: "webhook", label: "Webhook" },
           ]}
         />
-        {/* Channel is asked up front because it decides what the trigger publishes
-            and which agents can answer — it can't be switched under a built graph. */}
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="sm" className="ml-auto h-8 gap-1.5 px-3 text-xs">
-              <Plus className="h-3.5 w-3.5" /> New entry point
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-[210px]">
-            <DropdownMenuItem
-              onSelect={() => navigate({ to: "/inbound/$id", params: { id: "new" }, search: { channel: "whatsapp" } })}
-            >
-              <MessageCircle className="mr-2 h-3.5 w-3.5" /> WhatsApp
-            </DropdownMenuItem>
-            {/* Listed rather than hidden: a roadmap item somebody can see is a
-                question answered, and an absent one is a support ticket asking
-                whether we support it. Each says what it is waiting on, because
-                "Soon" on its own invites the same question a month later. */}
-            <SoonItem icon={Phone} label="Voice" waiting={CHANNEL_WAITING_ON.voice} />
-            <SoonItem icon={Webhook} label="Webhook" waiting={CHANNEL_WAITING_ON.webhook} />
-            <SoonItem icon={Sparkles} label="Custom ER event" />
-          </DropdownMenuContent>
-        </DropdownMenu>
+        <Button size="sm" className="ml-auto h-8 gap-1.5 px-3 text-xs" onClick={() => setCreating(true)}>
+          <Plus className="h-3.5 w-3.5" /> New entry point
+        </Button>
       </div>
 
       {rows.length === 0 ? (
@@ -179,23 +162,122 @@ function EntryPointsTab() {
           </table>
         </div>
       )}
+
+      <CreateEntryPointDialog
+        open={creating}
+        onOpenChange={setCreating}
+        onCreate={(channel, name, description) => {
+          setCreating(false);
+          navigate({ to: "/inbound/$id", params: { id: "new" }, search: { channel, name, description } });
+        }}
+      />
     </>
   );
 }
 
-/** A channel the first cut cannot start, shown with what it is waiting on. */
-function SoonItem({
+/**
+ * Name and describe an entry point before opening the canvas — the same step the
+ * campaign builder asks for, and for the same reason: a builder that opens on an
+ * untitled graph invites the author to name it last, which is when it gets called
+ * "Untitled" forever. Channel sits here too because it decides what the trigger
+ * publishes and which agents can answer, so it cannot be switched under a built
+ * graph.
+ */
+function CreateEntryPointDialog({
+  open, onOpenChange, onCreate,
+}: {
+  open: boolean;
+  onOpenChange: (v: boolean) => void;
+  onCreate: (channel: "whatsapp", name: string, description?: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [description, setDescription] = useState("");
+
+  const reset = () => { setName(""); setDescription(""); };
+  const submit = () => {
+    if (!name.trim()) return;
+    onCreate("whatsapp", name.trim(), description.trim() || undefined);
+    reset();
+  };
+
+  return (
+    <Dialog open={open} onOpenChange={(v) => { if (!v) reset(); onOpenChange(v); }}>
+      <DialogContent className="grid-cols-1 sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="text-base">New entry point</DialogTitle>
+          <DialogDescription className="text-xs">
+            An always-on journey that answers customers when they contact you.
+          </DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-4 py-1">
+          <div className="space-y-1.5">
+            <Label className="text-xs">Channel <span className="text-destructive">*</span></Label>
+            <div className="space-y-1.5">
+              <div className="flex items-center gap-2.5 rounded-lg border border-foreground/20 bg-accent/40 px-3 py-2.5">
+                <MessageCircle className="h-4 w-4 shrink-0" />
+                <span className="flex-1 text-[13px] font-medium">WhatsApp</span>
+                <Check className="h-4 w-4 shrink-0" />
+              </div>
+              {/* Shown rather than hidden: a roadmap item somebody can see is a
+                  question answered, and an absent one is a support ticket asking
+                  whether we support it. Each says what it is waiting on, because
+                  "Soon" alone invites the same question a month later. */}
+              <SoonChannel icon={Phone} label="Voice" waiting={CHANNEL_WAITING_ON.voice} />
+              <SoonChannel icon={Webhook} label="Webhook" waiting={CHANNEL_WAITING_ON.webhook} />
+              <SoonChannel icon={Sparkles} label="Custom ER event" />
+            </div>
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="epname" className="text-xs">Name <span className="text-destructive">*</span></Label>
+            <Input
+              id="epname"
+              autoFocus
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g. WhatsApp · Ad enquiries"
+              className="h-9 text-sm"
+              onKeyDown={(e) => { if (e.key === "Enter" && name.trim()) submit(); }}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <Label htmlFor="epdesc" className="text-xs">Description</Label>
+            <Textarea
+              id="epdesc"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              placeholder="What this entry point is for, and who it answers…"
+              rows={3}
+              className="resize-none text-sm"
+            />
+          </div>
+        </div>
+
+        <DialogFooter>
+          <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => onOpenChange(false)}>Cancel</Button>
+          <Button size="sm" className="h-8 text-xs" disabled={!name.trim()} onClick={submit}>Create</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function SoonChannel({
   icon: Icon, label, waiting,
 }: { icon: typeof Phone; label: string; waiting?: string }) {
   return (
-    <DropdownMenuItem disabled className="justify-between" title={waiting}>
-      <span className="flex items-center">
-        <Icon className="mr-2 h-3.5 w-3.5" /> {label}
-      </span>
+    <div
+      className="flex items-center gap-2.5 rounded-lg border border-border px-3 py-2.5 opacity-60"
+      title={waiting}
+    >
+      <Icon className="h-4 w-4 shrink-0 text-muted-foreground" />
+      <span className="flex-1 text-[13px] text-muted-foreground">{label}</span>
       <span className="rounded-full border border-border bg-secondary px-1.5 py-px text-[9.5px] font-medium text-muted-foreground">
         Soon
       </span>
-    </DropdownMenuItem>
+    </div>
   );
 }
 

@@ -20,7 +20,7 @@ import ReactFlow, {
   addEdge, useEdgesState, useNodesState,
   type Connection, type Edge, type Node, type NodeMouseHandler, type ReactFlowInstance,
 } from "reactflow";
-import { ChevronLeft, Wand2, AlertTriangle, Route as RouteIcon, X } from "lucide-react";
+import { ChevronLeft, Wand2, AlertTriangle, Route as RouteIcon, X, History, Save, Send, Lock, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -32,9 +32,12 @@ import { ConfigPanel } from "@/components/workflow/ConfigPanel";
 import { NodePalette, INBOUND_SECTIONS } from "@/components/workflow/NodePalette";
 import { NODE_LABELS, SERIAL_PREFIX, type NodeKind, type WorkflowNodeData } from "@/lib/campaign-types";
 import { apiOutcomeOutputs, deriveNodeOutcomeVariables } from "@/lib/wa-outputs";
-import { saveEntryPoint, type EntryPoint } from "@/lib/inbound";
+import {
+  saveEntryPoint, publishEntryPoint, useEntryPoints, routingFor,
+  servesTraffic, servedVersion, hasUnpublishedChanges,
+  ROUTING_CONFLICT_COPY, type EntryPoint,
+} from "@/lib/inbound";
 import { useAgents } from "@/lib/agent-data";
-import { ShadowWarning } from "@/components/inbound/RoutingByNumber";
 import { NumberPicker } from "@/components/inbound/NumberPicker";
 import {
   deadEdges, describeRoute, isRoutingTerminal, resolveViaGraph, TRIGGER_VARIABLES,
@@ -94,7 +97,10 @@ function toFlow(
       id: n.id,
       type: "workflow",
       position: n.position,
-      data: { ...n.data, config: { ...n.data.config, channel: ep.channel, address: ep.addresses[0] ?? "" } },
+      /* `address` is the primary, which the codes section renders into a wa.me URL.
+         `addresses` is the whole binding, carried so the trigger node can own the
+         picker — configuration belongs on the node, not in the chrome. */
+      data: { ...n.data, config: { ...n.data.config, channel: ep.channel, address: ep.addresses[0] ?? "", addresses: ep.addresses } },
     })),
     edges: graph.edges.map((e) => ({
       id: e.id, source: e.source, target: e.target, sourceHandle: e.sourceHandle ?? undefined, type: "routed",
@@ -145,6 +151,8 @@ export function InboundBuilderCanvas({ ep, isNew }: { ep: EntryPoint; isNew: boo
   const [edges, setEdges, onEdgesChange] = useEdgesState(initial.edges);
   const [selected, setSelected] = useState<{ id: string; data: WorkflowNodeData } | null>(null);
   const [name, setName] = useState(ep.name);
+  const [editingName, setEditingName] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
   const [addresses, setAddresses] = useState<string[]>(ep.addresses);
   // Liveness is edited here because the canvas is the only surface an entry point
   // has. Unlike the detail page it replaced, the toggle does not write through
@@ -194,12 +202,19 @@ export function InboundBuilderCanvas({ ep, isNew }: { ep: EntryPoint; isNew: boo
   // ── Editing ───────────────────────────────────────────────────────────────
   const onNodeClick = useCallback<NodeMouseHandler>((_, node) => {
     setSelected({ id: node.id, data: node.data as WorkflowNodeData });
+    setHistoryOpen(false);
+    setTracing(false);
   }, []);
 
   const updateNodeData = useCallback(
     (id: string, patch: Partial<WorkflowNodeData>) => {
       setNodes((nds) => nds.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)));
       setSelected((s) => (s && s.id === id ? { ...s, data: { ...s.data, ...patch } } : s));
+      /* The number binding lives on the trigger node but belongs to the entry
+         point — it is what `saveEntryPoint` writes and what routing resolves
+         against. Lift it as the node reports it, so the two cannot disagree. */
+      const bound = patch.config?.addresses as string[] | undefined;
+      if (bound) setAddresses(bound);
       /* A node that gains named outputs orphans the edge that left it when it had
          none: that edge carries no handle, and nothing matches it any more. The
          old single path is the catch-all by definition, so adopt it onto
@@ -213,7 +228,7 @@ export function InboundBuilderCanvas({ ep, isNew }: { ep: EntryPoint; isNew: boo
       }
       markDirty();
     },
-    [setNodes, setEdges, markDirty],
+    [setNodes, setEdges, setAddresses, markDirty],
   );
 
   const deleteNode = useCallback(
@@ -266,7 +281,65 @@ export function InboundBuilderCanvas({ ep, isNew }: { ep: EntryPoint; isNew: boo
     [setNodes, markDirty, ep.channel, addresses],
   );
 
-  /* The number is editable in the header and the codes section renders it into a
+  /* Whether this entry point, as currently configured, can ever fire — resolved
+     against the saved entry points sharing its number.
+
+     Computed here rather than in the panel because only the builder holds both
+     halves: the unsaved draft, and the siblings it competes with. The draft
+     replaces its own saved copy in the comparison, so editing an existing entry
+     point is measured on what it is becoming, not what it was. */
+  const siblings = useEntryPoints();
+  /* Read from the store rather than the `ep` prop: the prop is resolved once at
+     mount, so after a publish it would still describe the version before it. */
+  const live = siblings.find((e) => e.id === ep.id) ?? ep;
+  const published = live.published;
+  const unpublished = useMemo(
+    () => hasUnpublishedChanges({ ...live, addresses, graph }),
+    [live, addresses, graph],
+  );
+
+  const routingConflict = useMemo(() => {
+    const draft: EntryPoint = { ...ep, name: name || ep.name, addresses, status, graph };
+    /* Measured against what is actually being served. A sibling's unpublished
+       draft is not competing for arrivals yet, and a paused one has released its
+       numbers — warning about either would be warning about a clash that does
+       not exist. */
+    const others = siblings
+      .filter((e) => e.id !== ep.id && servesTraffic(e))
+      .map(servedVersion);
+    /* Per address, not per entry point: the same claim can be a duplicate on one
+       bound number and the only one of its kind on another. The first number that
+       has a problem is the one reported — fixing it reveals the next. */
+    for (const raw of addresses) {
+      const address = raw.trim();
+      if (!address) continue;
+      const group = [
+        ...others.filter((e) => e.addresses.some((a) => a.trim() === address)),
+        draft,
+      ];
+      const mine = routingFor(group, address).conflicts.find((c) =>
+        "entryPointIds" in c && c.entryPointIds.includes(draft.id)
+        && (c.code === "shadowed" || c.code === "overlapping_claims" || c.code === "two_fallbacks"));
+      if (!mine) continue;
+      const detail = "detail" in mine && mine.detail
+        ? mine.detail
+        : ROUTING_CONFLICT_COPY[mine.code].detail;
+      return `${ROUTING_CONFLICT_COPY[mine.code].title} on ${address}. ${detail}`;
+    }
+    return undefined;
+  }, [siblings, ep, name, addresses, status, graph]);
+
+  /* Stamped onto the trigger so its panel can report it as a normal field error.
+     Paired with the address write below because both are entry-point facts the
+     node has to be told. */
+  useEffect(() => {
+    setNodes((nds) => nds.map((n) =>
+      n.data.kind !== "inboundTrigger" || n.data.config?.routingConflict === routingConflict
+        ? n
+        : { ...n, data: { ...n.data, config: { ...n.data.config, routingConflict } } }));
+  }, [routingConflict, setNodes]);
+
+  /* The number is editable on the trigger and the codes section renders it into a
      URL the author copies, so a change has to reach the node. Guarded against the
      mount pass, where `toFlow` has already stamped it and the async layout write
      would otherwise race this one. */
@@ -318,7 +391,7 @@ export function InboundBuilderCanvas({ ep, isNew }: { ep: EntryPoint; isNew: boo
   // legitimate design (an out-of-hours voice line deliberately drops the call and
   // the funnel reports it as a routing gap); an arrival that stops mid-graph on a
   // dangling edge is not — it means the author left an output unwired.
-  const handleSave = useCallback(() => {
+  const handleSave = useCallback((publish = false) => {
     const trimmedName = name.trim();
     if (!trimmedName) return toast.error("Name this entry point before saving");
     if (addresses.length === 0) return toast.error("Bind at least one number before saving");
@@ -341,9 +414,24 @@ export function InboundBuilderCanvas({ ep, isNew }: { ep: EntryPoint; isNew: boo
       }
     }
 
-    saveEntryPoint({ ...ep, name: trimmedName, addresses, status, graph });
+    const next: EntryPoint = { ...ep, name: trimmedName, addresses, status, graph };
+    if (publish) {
+      publishEntryPoint(next);
+      setStatus("live");
+      toast.success(
+        next.published ? `Published version ${next.published.version + 1}` : "Entry point is live",
+        { description: trimmedName },
+      );
+    } else {
+      saveEntryPoint(next);
+      toast.success(
+        isNew ? "Saved as draft"
+        : next.published ? "Draft saved — the live version is unchanged"
+        : "Changes saved",
+        { description: trimmedName },
+      );
+    }
     setDirty(false);
-    toast.success(isNew ? "Entry point created" : "Changes saved", { description: trimmedName });
 
     // Saving keeps you on the canvas — it is the entry point's only view, so there
     // is nowhere to go. A new one is the exception: it was minted under a generated
@@ -377,52 +465,107 @@ export function InboundBuilderCanvas({ ep, isNew }: { ep: EntryPoint; isNew: boo
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-background text-foreground">
       <header className="flex h-12 shrink-0 items-center justify-between gap-3 border-b border-border bg-background/90 px-3 backdrop-blur-xl">
-        <div className="flex min-w-0 items-center gap-2">
-          <Link to="/inbound" className="flex h-8 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground">
+        <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden">
+          <Link to="/inbound" className="flex h-8 shrink-0 items-center gap-1 rounded-md px-2 text-[12.5px] text-muted-foreground hover:bg-accent hover:text-foreground">
             <ChevronLeft className="h-4 w-4" />
             <span className="hidden sm:inline">Inbound</span>
           </Link>
-          <span className="text-muted-foreground/40">/</span>
-          <Input
-            value={name}
-            onChange={(e) => { setName(e.target.value); markDirty(); }}
-            placeholder="Entry point name"
-            className="h-8 w-[220px] text-[13.5px] font-medium"
-          />
-          <span className="rounded-md border border-border bg-secondary px-2 py-1 text-[11px] capitalize text-muted-foreground">
-            {ep.channel === "voice" ? "Voice" : "WhatsApp"}
-          </span>
-          {/* The picker lists WhatsApp numbers, so it is only right on a WhatsApp
-              entry point. Voice and webhook bind a DID and a URL, which are not in
-              this registry and cannot be created in v1 anyway — shown read-only
-              rather than offered a list of the wrong kind of address. */}
-          {ep.channel === "whatsapp" ? (
-            <NumberPicker
-              value={addresses}
-              onChange={(next) => { setAddresses(next); markDirty(); }}
+          <span className="shrink-0 text-muted-foreground/40">/</span>
+          {/* A title you can rename, not a form field — the same treatment the
+              campaign builder gives a campaign name. An always-open input in the
+              chrome reads as something waiting to be filled in, on a page where
+              the name is the one thing already decided. */}
+          {editingName ? (
+            <input
+              autoFocus
+              value={name}
+              onChange={(e) => { setName(e.target.value); markDirty(); }}
+              onBlur={() => setEditingName(false)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === "Escape") setEditingName(false);
+              }}
+              className="min-w-0 max-w-[420px] truncate rounded-md border border-input bg-background px-2 py-1 text-[13.5px] font-medium focus:outline-none focus:ring-2 focus:ring-ring"
             />
           ) : (
-            <span className="truncate rounded-md border border-border bg-secondary px-2.5 py-1.5 font-mono text-[12px] text-muted-foreground">
-              {addresses[0] ?? "Not bound"}
-            </span>
+            <button
+              onClick={() => setEditingName(true)}
+              title="Rename entry point"
+              /* `min-w-0` so the title is what gives way when the actions outgrow
+                 the bar — without it the flex child refuses to shrink and the
+                 name runs underneath them. */
+              className="min-w-0 truncate rounded-md px-2 py-1 text-[13.5px] font-medium hover:bg-accent"
+            >
+              {name || "Untitled entry point"}
+            </button>
           )}
+          <span className="hidden shrink-0 rounded-md border border-border bg-secondary px-2 py-1 text-[11px] capitalize text-muted-foreground md:inline-flex">
+            {ep.channel === "voice" ? "Voice" : "WhatsApp"}
+          </span>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => { setStatus((s) => (s === "live" ? "paused" : "live")); markDirty(); }}
-            title={status === "live"
-              ? "Pause — arrivals stop being answered"
-              : "Set live — start answering arrivals"}
+        <div className="flex shrink-0 items-center gap-2">
+          {/* Status is what is being *served*, so it reads from the published
+              version rather than from the draft's intent. Pausing takes effect on
+              save like any other change; it is not a live switch, because the
+              builder's whole contract is that nothing reaches customers until it
+              is published. */}
+          <span
+            title={published
+              ? `Version ${published.version} is answering arrivals`
+              : "Nothing is being served yet — publish to go live"}
             className={cn(
-              "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium capitalize transition-colors",
-              status === "live" ? "border-success/30 bg-success/10 text-success hover:bg-success/20"
-              : status === "draft" ? "border-warning/30 bg-warning/10 text-warning hover:bg-warning/20"
-              : "border-muted-foreground/30 bg-muted text-muted-foreground hover:bg-accent",
+              "inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-[11px] font-medium capitalize",
+              status === "live" && published ? "border-success/30 bg-success/10 text-success"
+              : status === "paused" ? "border-muted-foreground/30 bg-muted text-muted-foreground"
+              : "border-warning/30 bg-warning/10 text-warning",
             )}
           >
-            <span className={cn("h-1.5 w-1.5 rounded-full", status === "live" ? "bg-success animate-pulse" : "bg-current opacity-60")} />
-            {status}
-          </button>
+            <span className={cn("h-1.5 w-1.5 rounded-full", status === "live" && published ? "bg-success animate-pulse" : "bg-current opacity-60")} />
+            {published ? status : "draft"}
+          </span>
+
+          {/* The sentence the whole model exists to make true. Shown only when it
+              is actually true — a draft with nothing published has no live version
+              to reassure anybody about. */}
+          {published && unpublished && (
+            <span className="hidden items-center gap-1.5 rounded-md border border-border bg-secondary px-2 py-1 text-[11px] text-muted-foreground lg:inline-flex">
+              <span className="h-1 w-1 rounded-full bg-warning" />
+              Version {published.version} keeps running until you publish
+            </span>
+          )}
+
+          {status === "live" && published && (
+            <Button
+              variant="outline" size="sm" className="h-8 px-3 text-xs"
+              onClick={() => { setStatus("paused"); markDirty(); }}
+              title="Stops answering arrivals once saved"
+            >
+              Pause
+            </Button>
+          )}
+          {status === "paused" && (
+            <Button
+              variant="outline" size="sm" className="h-8 px-3 text-xs"
+              onClick={() => { setStatus("live"); markDirty(); }}
+            >
+              Resume
+            </Button>
+          )}
+
+          {live.versions && live.versions.length > 0 && (
+            <Button
+              variant="outline" size="sm"
+              className={cn("h-8 gap-1.5 px-3 text-xs", historyOpen && "bg-accent")}
+              /* All three right-hand panels dock to the same edge, so opening one
+                 closes the others — stacked, they only hide each other. */
+              onClick={() => {
+                setHistoryOpen((v) => !v);
+                setTracing(false);
+                setSelected(null);
+              }}
+            >
+              <History className="h-3.5 w-3.5" /> Version history
+            </Button>
+          )}
           {dead.size > 0 && (
             <span className="inline-flex items-center gap-1.5 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1 text-[11px] font-medium text-destructive">
               <AlertTriangle className="h-3 w-3" />
@@ -432,25 +575,31 @@ export function InboundBuilderCanvas({ ep, isNew }: { ep: EntryPoint; isNew: boo
           <Button
             variant="outline" size="sm"
             className={cn("h-8 gap-1.5 px-3 text-xs", tracing && "bg-accent")}
-            onClick={() => setTracing((v) => !v)}
+            onClick={() => { setTracing((v) => !v); setHistoryOpen(false); setSelected(null); }}
           >
             <RouteIcon className="h-3.5 w-3.5" /> Trace
           </Button>
           <Button variant="outline" size="sm" className="h-8 px-4 text-xs" onClick={() => navigate({ to: "/inbound" })}>
             Cancel
           </Button>
-          <Button size="sm" className="h-8 px-4 text-xs" onClick={handleSave}>
-            {isNew ? "Create entry point" : "Save routing"}
+          {/* Two actions, because saving and going live are two decisions. Save
+              parks the draft with the published version untouched; Publish is the
+              one that reaches customers. Only Publish is emphasised, and only when
+              there is something unpublished to push. */}
+          <Button variant="outline" size="sm" className="h-8 gap-1.5 px-3 text-xs" onClick={() => handleSave(false)}>
+            <Save className="h-3.5 w-3.5" /> Save
+          </Button>
+          <Button
+            size="sm" className="h-8 gap-1.5 px-3 text-xs"
+            disabled={!!published && !unpublished && !dirty}
+            onClick={() => handleSave(true)}
+          >
+            <Send className="h-3.5 w-3.5" />
+            {published ? "Publish changes" : "Save & Publish"}
           </Button>
         </div>
       </header>
 
-      {/* Whether this entry point will ever receive an arrival, said where it can
-          still change what somebody builds. Above the canvas rather than inside a
-          node, because it is about the number, not the graph. */}
-      <div className="shrink-0 px-3 pt-2 empty:hidden">
-        <ShadowWarning ep={{ ...ep, addresses, graph }} />
-      </div>
 
       <div className="relative min-h-0 flex-1">
         {!layingOut && (
@@ -498,6 +647,13 @@ export function InboundBuilderCanvas({ ep, isNew }: { ep: EntryPoint; isNew: boo
         <NodePalette onAdd={addNode} sections={INBOUND_SECTIONS} />
 
         {tracing && <TracePanel ep={ep} graph={graph} onClose={() => setTracing(false)} />}
+        {historyOpen && (
+          <VersionHistoryPanel
+            versions={live.versions ?? []}
+            current={published?.version}
+            onClose={() => setHistoryOpen(false)}
+          />
+        )}
 
         <ConfigPanel
           key={selected?.id}
@@ -524,6 +680,69 @@ export function InboundBuilderCanvas({ ep, isNew }: { ep: EntryPoint; isNew: boo
  * funnel uses. This is what the canvas owes the author in exchange for hiding
  * branch order inside a config panel.
  */
+/**
+ * The publish timeline — read-only, newest first.
+ *
+ * No rollback in the first cut, and the panel says so rather than leaving the
+ * absence to be discovered: a history that looks restorable and is not is worse
+ * than one that is honest about being a record.
+ */
+function VersionHistoryPanel({
+  versions, current, onClose,
+}: {
+  versions: NonNullable<EntryPoint["versions"]>;
+  current?: number;
+  onClose: () => void;
+}) {
+  return (
+    <aside className="absolute right-0 top-0 z-20 flex h-full w-[320px] flex-col border-l border-border bg-background/95 backdrop-blur-xl">
+      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <span className="flex items-center gap-2 text-[13px] font-medium">
+          <History className="h-4 w-4 text-muted-foreground" /> Version history
+        </span>
+        <button onClick={onClose} className="rounded-md p-1 text-muted-foreground hover:bg-accent hover:text-foreground">
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div className="scrollbar-thin flex-1 space-y-2 overflow-y-auto px-4 py-4">
+        {[...versions].reverse().map((v) => (
+          <div
+            key={v.id}
+            className={cn(
+              "rounded-lg border px-3 py-2.5",
+              v.version === current ? "border-foreground/25 bg-accent/40" : "border-border",
+            )}
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-[13px] font-medium">Version {v.version}</span>
+              {v.version === current && (
+                <span className="rounded border border-success/30 bg-success/10 px-1.5 py-px text-[9.5px] font-semibold uppercase tracking-wide text-success">
+                  Live
+                </span>
+              )}
+              <span className="ml-auto rounded border border-border bg-secondary px-1.5 py-px text-[9.5px] capitalize text-muted-foreground">
+                {v.trigger === "created" ? "Created" : "Edited"}
+              </span>
+            </div>
+            <p className="mt-0.5 text-[11.5px] text-muted-foreground">{v.createdAt}</p>
+            <p className="text-[11.5px] text-muted-foreground">{v.summary} · {v.author}</p>
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-1.5 border-t border-border px-4 py-3">
+        <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <Lock className="h-3 w-3 shrink-0" /> History is read-only.
+        </p>
+        <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <RotateCcw className="h-3 w-3 shrink-0" /> Restoring a previous version isn't available in v1.
+        </p>
+      </div>
+    </aside>
+  );
+}
+
 function TracePanel({ ep, graph, onClose }: { ep: EntryPoint; graph: InboundGraph; onClose: () => void }) {
   const agents = useAgents();
   const rows = scenarios(ep).map((s) => {
