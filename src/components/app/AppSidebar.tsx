@@ -3,7 +3,7 @@ import { Link, useRouterState } from "@tanstack/react-router";
 import {
   LayoutDashboard, Megaphone, Bot, BarChart3, Plug, Settings, Command,
   PanelLeftClose, PanelLeftOpen, Radio, ChevronRight, MessageCircle, MessageSquare, MessageSquareText,
-  Inbox, Code2, Workflow, Send, FileText, Palette,
+  Inbox, Code2, Workflow, Send, FileText, Palette, Wrench,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRegion } from "@/lib/region";
@@ -20,6 +20,7 @@ const campaignChildren: CampaignChild[] = [
 
 const primaryBottom = [
   { to: "/agents", label: "Agents", icon: Bot },
+  { to: "/tools", label: "Tools", icon: Wrench },
   { to: "/pi-studio", label: "Pi Studio", icon: Palette },
   { to: "/inbox", label: "Inbox", icon: Inbox },
   { to: "/analytics", label: "Analytics", icon: BarChart3 },

@@ -12,8 +12,27 @@ export type PostCallVar = {
   /** Optional predefined values the extracted result must map to (enum). Empty = free-form. */
   values?: string[];
 };
+/**
+ * Data type of an input variable. Mirrors the catalogue offered by the upstream
+ * variable registry (the system that actually owns creation); we only reference
+ * these keys here.
+ */
+export type VarDataType =
+  | "String" | "Long" | "Double" | "Boolean" | "DateTime"
+  | "Object" | "Array<String>" | "Array<Long>" | "Array<Double>"
+  | "Array<Boolean>" | "Array<Object>";
+
 /** A runtime value passed into an agent per run, referenced in the prompt with {{ }}. */
-export type InputVar = { id: string; name: string };
+export type InputVar = {
+  id: string;
+  name: string;
+  /** Data type declared when the variable is added. Defaults to String. */
+  dataType?: VarDataType;
+  /** Optional human description of what the variable holds. */
+  description?: string;
+  /** Flags the variable as holding personally identifiable information. */
+  pii?: boolean;
+};
 
 export type AgentRecord = {
   id: string;
@@ -36,6 +55,142 @@ export type SpeechRate = "slow" | "natural" | "fast";
 export type Interruption = "sensitive" | "balanced" | "strict";
 export type ReplyLength = "concise" | "balanced" | "detailed";
 
+/* ----------------------------------------------------------------- */
+/* Voice pipeline (how a voice agent runs on a call).                 */
+/* mode "cascade" wires separate models together; "s2s" uses a single */
+/* speech-to-speech realtime model.                                   */
+/* ----------------------------------------------------------------- */
+
+/** Top-level call architecture. */
+export type VoiceMode = "cascade" | "s2s";
+/** Which cascade (only relevant when mode === "cascade"). */
+export type CascadeKind = "vad_stt_llm_tts" | "s2r_tts";
+/** Who decides the caller has finished speaking. */
+export type TurnDetector = "backend" | "stt" | "realtime";
+
+/**
+ * The flattened three-way pipeline choice the builder shows. Maps onto
+ * {mode, cascade}: "stt_llm_tts" -> cascade/vad_stt_llm_tts,
+ * "s2r_tts" -> cascade/s2r_tts, "s2s" -> s2s.
+ */
+export type PipelineKind = "stt_llm_tts" | "s2r_tts" | "s2s";
+/** Model-bundle presets for the STT + LLM + TTS pipeline. */
+export type PipelinePreset = "balanced" | "high_intelligence" | "ultra_fast" | "cost_saver" | "custom";
+/** A pronunciation-dictionary entry: write how a term should sound. */
+export type Pronunciation = { term: string; say: string };
+
+/** Speech-to-text (or speech-to-reasoning) stage config. */
+export type SttConfig = {
+  provider?: string;
+  model?: string;
+  language?: string;
+  /** What the STT returns: transcript, translation, verbatim, transliteration, code-mixed. */
+  mode?: string;
+  /** Punctuate + capitalise + normalise the transcript. */
+  format?: boolean;
+  /** Boost words, one WORD:INTENSIFIER per line. */
+  keywords?: string;
+  /** Finalise after this many words (when finaliseOnWordCount is on). */
+  maxWords?: number;
+  punctuate?: boolean;
+  capitalise?: boolean;
+  redactCard?: boolean;
+  redactPii?: boolean;
+  endpointing?: boolean;
+  /** Inverse text normalisation: write spoken numbers as digits. */
+  writtenNumbers?: boolean;
+  /** Silence (ms) before the transcript is finalised. */
+  eouSilence?: number;
+  finaliseOnWordCount?: boolean;
+};
+
+/** Turn / speech detection config. */
+export type SpeechDetectionConfig = {
+  detector?: TurnDetector;
+  /** VAD model used by Custom VAD (e.g. Silero). Cascade only. */
+  vadModel?: string;
+  /** Silence (s) before the caller counts as stopped. */
+  stop?: number;
+  /** Speech probability a frame needs to count as speech (0-1). */
+  confidence?: number;
+  /** Audio quieter than this never counts as speech (0-1). */
+  minVolume?: number;
+  /** Speech (s) before the caller counts as speaking; barge-in sensitivity. */
+  start?: number;
+  /** Smart-turn: a model checks each pause. */
+  smartTurn?: boolean;
+  /** Longest silence (s) before the turn ends even when the model says not done. */
+  smartStop?: number;
+  /** Audio (ms) from before speech start the model hears. */
+  preSpeechAudio?: number;
+  /** Longest stretch (s) of audio the model analyses. */
+  maxDuration?: number;
+  /* --- Built-in VAD params (S2S realtime model) --- */
+  /** How sure the server must be that audio is speech (0-1). */
+  threshold?: number;
+  /** Audio (ms) kept from before speech start. */
+  prefixPadding?: number;
+  /** Speech (ms) needed before the caller counts as speaking. */
+  speechDuration?: number;
+  /** Silence (ms) before the caller's turn ends. */
+  silenceDuration?: number;
+  /* --- STT's Built-In VAD params (cascade, Sarvam frame-based VAD) --- */
+  /** Speech frames in a row before the caller counts as speaking. */
+  startFrames?: number;
+  /** Sarvam's preset for ending speech sooner (Default / On / Off). */
+  highSensitivity?: string;
+  /** Silence frames within the window that end the caller's speech. */
+  silenceFrames?: number;
+  /** Frames kept from before the detected start of speech. */
+  preSpeechFrames?: number;
+  /** Sliding window (frames) the silence frames are counted over. */
+  silenceWindow?: number;
+  /** Speech probability below which a frame counts as silence (0-1). */
+  silenceThreshold?: number;
+  /** Speech probability above which a frame counts as speech (0-1). */
+  speechThreshold?: number;
+  /** Frames ignored at the start of the connection. */
+  ignoredOpeningFrames?: number;
+  /** Speech frames that register the caller talking over the bot. */
+  bargeInFrames?: number;
+  /** Start frames for the caller's first turn of the call. */
+  firstTurnStartFrames?: number;
+  /** Audio quieter than this (dB) never counts as speech. */
+  volumeFloor?: number;
+};
+
+/** Language-model stage (cascade / vad_stt_llm_tts). */
+export type VoiceLlmConfig = {
+  model?: string;
+  temperature?: number;
+  /** Compress older turns so long calls stay within the context window. */
+  enableSummarization?: boolean;
+};
+
+/** Realtime / speech-to-reasoning / speech-to-speech stage. */
+export type RealtimeConfig = { provider?: string; model?: string; language?: string; voice?: string };
+
+/** Text-to-speech stage. */
+export type TtsConfig = { provider?: string; model?: string; language?: string; voice?: string; speakingRate?: number };
+
+export type VoicePipeline = {
+  mode?: VoiceMode;
+  cascade?: CascadeKind;
+  /** Selected model-bundle preset for the STT + LLM + TTS pipeline. */
+  preset?: PipelinePreset;
+  stt?: SttConfig;
+  detection?: SpeechDetectionConfig;
+  llm?: VoiceLlmConfig;
+  realtime?: RealtimeConfig;
+  tts?: TtsConfig;
+  /** Background ambience played under the agent's voice. */
+  backgroundSound?: string;
+  /** Pronunciation-dictionary entries for names and terms. */
+  pronunciations?: Pronunciation[];
+  /** Detect answering machines and hang up or leave a scripted message. */
+  voicemailDetection?: boolean;
+};
+
 export type AgentSettings = {
   primaryLang?: string;
   secondaryLang?: string;
@@ -55,6 +210,8 @@ export type AgentSettings = {
   nudgeMessage?: string;
   /** How long the assistant's written replies run. Chat only. */
   replyLength?: ReplyLength;
+  /** Full voice call pipeline (architecture + per-stage model config). Voice only. */
+  voicePipeline?: VoicePipeline;
 };
 
 export const AGENT_RECORDS: Record<string, AgentRecord> = {
@@ -323,19 +480,6 @@ const VERSIONS: Record<string, AgentVersion[]> = {};
  * adds personalization (input variables) and a WhatsApp confirmation tool.
  */
 const VERSION_SEEDS: Record<string, () => AgentVersion[]> = {
-  a_voice_react: () => {
-    const active = AGENT_RECORDS.a_voice_react;
-    if (!active) return [];
-    const v1: AgentRecord = {
-      ...active,
-      status: "paused",
-      masterPrompt: active.masterPrompt.replace(/##\s*Goals[\s\S]*?##/, "## Goals\n- Reactivate dormant traders with a short pitch.\n\n##"),
-    };
-    return [
-      { version: 1, state: "archived", record: v1, updatedAt: "4 weeks ago" },
-      { version: 2, state: "active", record: active, updatedAt: "9 days ago" },
-    ];
-  },
   a_offers: () => {
     const active = AGENT_RECORDS.a_offers;
     const v1: AgentRecord = {
@@ -364,6 +508,30 @@ const VERSION_SEEDS: Record<string, () => AgentVersion[]> = {
       { version: 1, state: "archived", record: v1, updatedAt: "3 weeks ago" },
       { version: 2, state: "active", record: active, updatedAt: "6 days ago" },
       { version: 3, state: "draft", record: v3, updatedAt: "Just now" },
+    ];
+  },
+  a_voice_react: () => {
+    const active = AGENT_RECORDS.a_voice_react;
+    const v1: AgentRecord = {
+      ...active,
+      status: "paused",
+      tools: ["place_call"],
+      inputVars: [{ id: "iv1", name: "first_name" }],
+      masterPrompt:
+        "# Role\nYou are **Reactivation Voice**, calling dormant Paytm traders to bring them back.\n\n## Opening\nGreet {{first_name}} by name and invite them to start trading again.\n\n## Guardrails\n- Keep the call short.\n- If the customer asks to stop, end the call immediately.",
+      knowledgeBase: "## Win-back offer\nEligible traders get **zero brokerage for 30 days**.",
+    };
+    const v2: AgentRecord = {
+      ...active,
+      status: "paused",
+      tools: ["place_call", "crm_query"],
+      masterPrompt:
+        "# Role\nYou are **Reactivation Voice**, calling dormant Paytm traders to bring them back.\n\n## Opening\nGreet {{first_name}} by name and note it has been {{days_since_active}} days since they last traded.\n\n## Tools\nPull context with @crm_query at the start of the call so you can personalize the pitch.\n\n## Guardrails\n- Keep the call under 3 minutes.\n- If the customer asks to stop, end the call immediately.",
+    };
+    return [
+      { version: 1, state: "archived", record: v1, updatedAt: "1 month ago" },
+      { version: 2, state: "archived", record: v2, updatedAt: "2 weeks ago" },
+      { version: 3, state: "active", record: active, updatedAt: "4 days ago" },
     ];
   },
 };

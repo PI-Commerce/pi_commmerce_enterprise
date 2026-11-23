@@ -26,7 +26,7 @@ export type ToolAuthKind = "none" | "apiKey" | "bearer" | "oauth2" | "jwt";
  * keep the editor simple; the union stays a named type so consumers can add
  * variants later without touching every call site.
  */
-export type ToolType = "http";
+export type ToolType = "http" | "mcp";
 export type ToolHealth = "ok" | "warn";
 export type ToolStatus = "draft" | "live";
 
@@ -87,6 +87,8 @@ export type ToolDef = {
   handle: string;
   description: string;
   type: ToolType;
+  /** MCP transport (only when type === "mcp"). */
+  transport?: "http" | "sse";
   method?: string;
   url?: string;
   auth: ToolAuthKind;
@@ -117,6 +119,7 @@ export const AUTH_LABEL: Record<ToolAuthKind, string> = {
 
 export const TYPE_LABEL: Record<ToolType, string> = {
   http: "HTTP API",
+  mcp: "MCP",
 };
 
 export const STATUS_LABEL: Record<ToolStatus, string> = {

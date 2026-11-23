@@ -9,6 +9,7 @@
 // Additionally, you should also exclude this file from your linter and/or formatter to prevent it from being checked or modified.
 
 import { Route as rootRouteImport } from './routes/__root'
+import { Route as ToolsRouteImport } from './routes/tools'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as PiStudioRouteImport } from './routes/pi-studio'
@@ -36,6 +37,11 @@ import { Route as CampaignsVersionsIdRouteImport } from './routes/campaigns.vers
 import { Route as AgentsToolsNewRouteImport } from './routes/agents.tools.new'
 import { Route as ChannelsWhatsappFreeformIdRouteImport } from './routes/channels.whatsapp_.freeform.$id'
 
+const ToolsRoute = ToolsRouteImport.update({
+  id: '/tools',
+  path: '/tools',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const SettingsRoute = SettingsRouteImport.update({
   id: '/settings',
   path: '/settings',
@@ -180,6 +186,7 @@ export interface FileRoutesByFullPath {
   '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/tools': typeof ToolsRoute
   '/agents/$id': typeof AgentsIdRoute
   '/agents/new': typeof AgentsNewRoute
   '/campaigns/$id': typeof CampaignsIdRoute
@@ -204,6 +211,7 @@ export interface FileRoutesByTo {
   '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/tools': typeof ToolsRoute
   '/agents/$id': typeof AgentsIdRoute
   '/agents/new': typeof AgentsNewRoute
   '/campaigns/$id': typeof CampaignsIdRoute
@@ -233,6 +241,7 @@ export interface FileRoutesById {
   '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/tools': typeof ToolsRoute
   '/agents/$id': typeof AgentsIdRoute
   '/agents/new': typeof AgentsNewRoute
   '/campaigns/$id': typeof CampaignsIdRoute
@@ -263,6 +272,7 @@ export interface FileRouteTypes {
     | '/pi-studio'
     | '/reports'
     | '/settings'
+    | '/tools'
     | '/agents/$id'
     | '/agents/new'
     | '/campaigns/$id'
@@ -287,6 +297,7 @@ export interface FileRouteTypes {
     | '/pi-studio'
     | '/reports'
     | '/settings'
+    | '/tools'
     | '/agents/$id'
     | '/agents/new'
     | '/campaigns/$id'
@@ -315,6 +326,7 @@ export interface FileRouteTypes {
     | '/pi-studio'
     | '/reports'
     | '/settings'
+    | '/tools'
     | '/agents/$id'
     | '/agents/new'
     | '/campaigns/$id'
@@ -344,12 +356,20 @@ export interface RootRouteChildren {
   PiStudioRoute: typeof PiStudioRoute
   ReportsRoute: typeof ReportsRoute
   SettingsRoute: typeof SettingsRoute
+  ToolsRoute: typeof ToolsRoute
   InboxIdRoute: typeof InboxIdRoute
   InboxIndexRoute: typeof InboxIndexRoute
 }
 
 declare module '@tanstack/react-router' {
   interface FileRoutesByPath {
+    '/tools': {
+      id: '/tools'
+      path: '/tools'
+      fullPath: '/tools'
+      preLoaderRoute: typeof ToolsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/settings': {
       id: '/settings'
       path: '/settings'
@@ -612,6 +632,7 @@ const rootRouteChildren: RootRouteChildren = {
   PiStudioRoute: PiStudioRoute,
   ReportsRoute: ReportsRoute,
   SettingsRoute: SettingsRoute,
+  ToolsRoute: ToolsRoute,
   InboxIdRoute: InboxIdRoute,
   InboxIndexRoute: InboxIndexRoute,
 }
