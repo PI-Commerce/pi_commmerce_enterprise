@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, useEffect } from "react";
 import { useNavigate } from "@tanstack/react-router";
 import {
   Search, ArrowRight, Eye, Workflow, MessageCircle, MessageSquareText, Bot,
@@ -24,8 +24,12 @@ import { fillVariables, type WaTemplate } from "@/lib/waba-templates";
 import { fillRcsVariables, templatePlaceholders, type RcsTemplate } from "@/lib/rcs-templates";
 import { getAgentTemplate, type AgentRecord } from "@/lib/agent-data";
 import { EXAMPLE_CAMPAIGNS } from "@/lib/campaign-examples";
-import { NODE_LABELS, NODE_GROUPS, type NodeGroup, type NodeKind } from "@/lib/campaign-types";
+import type { WorkflowNodeData } from "@/lib/campaign-types";
 import { createCampaignFromExample } from "@/lib/campaign-store";
+import ReactFlow, { Background, BackgroundVariant, Controls, type Node, type Edge } from "reactflow";
+import { nodeTypes } from "@/components/workflow/nodes";
+import { edgeTypes } from "@/components/workflow/edges";
+import { elkLayout } from "@/lib/flow-layout";
 
 /* ------------------------------- Type styling ------------------------------ */
 
@@ -179,7 +183,6 @@ export function StudioExplore() {
                 key={item.id}
                 item={item}
                 onPreview={() => setPreview(item)}
-                onUse={() => useItem(item)}
               />
             ))}
           </div>
@@ -239,10 +242,9 @@ function CollectionChip({ active, onClick, children }: {
 
 /* ------------------------------- Card ------------------------------------- */
 
-function ExploreCard({ item, onPreview, onUse }: {
+function ExploreCard({ item, onPreview }: {
   item: ExploreItem;
   onPreview: () => void;
-  onUse: () => void;
 }) {
   const meta = TYPE_META[item.type];
   const Icon = meta.icon;
@@ -278,14 +280,9 @@ function ExploreCard({ item, onPreview, onUse }: {
         <span className="truncate text-[10.5px] text-muted-foreground/80">
           {item.collections.map((c) => COLLECTION_LABEL[c]).join(" · ")}
         </span>
-        <div className="flex shrink-0 items-center gap-1.5">
-          <Button variant="outline" size="sm" className="h-8 gap-1.5 text-[12px]" onClick={onPreview}>
-            <Eye className="h-3.5 w-3.5" /> Preview
-          </Button>
-          <Button size="sm" className="h-8 gap-1.5 text-[12px]" onClick={onUse}>
-            {useLabel(item.type)} <ArrowRight className="h-3.5 w-3.5" />
-          </Button>
-        </div>
+        <Button variant="outline" size="sm" className="h-8 shrink-0 gap-1.5 text-[12px]" onClick={onPreview}>
+          <Eye className="h-3.5 w-3.5" /> Preview
+        </Button>
       </div>
     </div>
   );
@@ -302,9 +299,10 @@ function ExplorePreviewDialog({ item, open, onOpenChange, onUse }: {
   onUse: () => void;
 }) {
   const meta = item ? TYPE_META[item.type] : null;
+  const isWorkflow = item?.type === "workflow";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className={cn("max-w-2xl", isWorkflow && "max-w-4xl")}>
         {item && meta && (
           <>
             <DialogHeader>
@@ -317,7 +315,7 @@ function ExplorePreviewDialog({ item, open, onOpenChange, onUse }: {
               <DialogDescription>{item.description}</DialogDescription>
             </DialogHeader>
 
-            <div className="max-h-[60vh] overflow-y-auto pr-1">
+            <div className={isWorkflow ? "" : "max-h-[60vh] overflow-y-auto pr-1"}>
               <ExplorePreviewBody item={item} />
             </div>
 
@@ -479,59 +477,79 @@ function AgentPreview({ record }: { record: AgentRecord }) {
   );
 }
 
-/* ---- Workflow preview (flow summary) ---- */
+/* ---- Workflow preview (full graph) ---- */
 
-const GROUP_DOT: Record<NodeGroup, string> = {
-  system: "bg-muted-foreground/40",
-  data: "bg-sky-500",
-  logic: "bg-amber-500",
-  action: "bg-emerald-500",
-  ai: "bg-violet-500",
-  ads: "bg-pink-500",
-};
-
+/**
+ * Showcases the entire workflow as its real canvas graph (read-only), not a
+ * linear step list. Reuses the campaign builder's node + edge components and the
+ * same ELK layout, so Preview looks exactly like what lands when you add it. Pan
+ * and zoom are enabled; editing is not.
+ */
 function WorkflowPreview({ exampleId }: { exampleId: string }) {
   const campaign = EXAMPLE_CAMPAIGNS[exampleId];
+
+  const { rawNodes, rawEdges } = useMemo(() => {
+    if (!campaign) return { rawNodes: [] as Node<WorkflowNodeData>[], rawEdges: [] as Edge[] };
+    const rawNodes = campaign.nodes.map((n) => ({
+      ...n,
+      draggable: false,
+      selectable: false,
+      connectable: false,
+    }));
+    const rawEdges = campaign.edges.map((e) => ({ ...e, type: e.type ?? "routed", animated: false }));
+    return { rawNodes, rawEdges };
+  }, [campaign]);
+
+  // ELK is async and positions the graph left-to-right; mount ReactFlow only
+  // once the layout exists so fitView centers on real coordinates.
+  const [layout, setLayout] = useState<{ nodes: Node<WorkflowNodeData>[]; edges: Edge[] } | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setLayout(null);
+    if (!campaign) return;
+    elkLayout(rawNodes, rawEdges).then((laid) => { if (!cancelled) setLayout(laid); });
+    return () => { cancelled = true; };
+  }, [campaign, rawNodes, rawEdges]);
+
   if (!campaign) return <Empty>Workflow not found.</Empty>;
 
-  // Flow order ≈ node order (example graphs are authored start → end).
-  const steps = campaign.nodes
-    .filter((n) => n.data.kind !== "start" && n.data.kind !== "end")
-    .map((n) => ({
-      kind: n.data.kind as NodeKind,
-      title: n.data.title || NODE_LABELS[n.data.kind],
-      description: n.data.description,
-    }));
-
   return (
-    <div className="space-y-4">
+    <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
         <span className="rounded-md bg-accent px-2 py-0.5 font-medium text-foreground">{campaign.nodes.length} nodes</span>
         <span className="rounded-md bg-accent px-2 py-0.5">{campaign.edges.length} connections</span>
         <span>End-to-end — channel templates, agents and tools already wired.</span>
       </div>
 
-      <div className="rounded-xl border border-border p-3">
-        <ol className="space-y-0">
-          {steps.map((s, i) => (
-            <li key={i} className="flex gap-3">
-              {/* Rail */}
-              <div className="flex flex-col items-center">
-                <span className={cn("mt-1.5 h-2.5 w-2.5 shrink-0 rounded-full", GROUP_DOT[NODE_GROUPS[s.kind]])} />
-                {i < steps.length - 1 && <span className="my-0.5 w-px flex-1 bg-border" />}
-              </div>
-              {/* Step */}
-              <div className="min-w-0 pb-3">
-                <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{NODE_LABELS[s.kind]}</p>
-                <p className="truncate text-[13px] font-medium text-foreground">{s.title}</p>
-                {s.description && <p className="truncate text-[11.5px] text-muted-foreground">{s.description}</p>}
-              </div>
-            </li>
-          ))}
-        </ol>
+      <div className="h-[460px] w-full overflow-hidden rounded-xl border border-border" style={{ background: "var(--canvas-bg)" }}>
+        {layout ? (
+          <ReactFlow
+            nodes={layout.nodes}
+            edges={layout.edges}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            fitView
+            fitViewOptions={{ padding: 0.2 }}
+            nodesDraggable={false}
+            nodesConnectable={false}
+            elementsSelectable={false}
+            panOnDrag
+            zoomOnScroll
+            minZoom={0.3}
+            maxZoom={1.5}
+            proOptions={{ hideAttribution: true }}
+            defaultEdgeOptions={{ type: "routed" }}
+          >
+            <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="var(--canvas-dot)" />
+            <Controls showInteractive={false} className="!shadow-none" />
+          </ReactFlow>
+        ) : (
+          <div className="grid h-full place-items-center text-[12px] text-muted-foreground">Laying out the workflow…</div>
+        )}
       </div>
+
       <p className="text-[11.5px] text-muted-foreground">
-        Adding this clones the full graph into an editable campaign — it lands in your Campaigns list and opens here in the builder.
+        The full graph — every node, branch and connection. Adding this clones it into an editable campaign that opens in the builder.
       </p>
     </div>
   );

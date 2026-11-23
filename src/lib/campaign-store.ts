@@ -13,7 +13,7 @@
  */
 import { useSyncExternalStore } from "react";
 import type { Edge, Node } from "reactflow";
-import type { CampaignStatus, WorkflowNodeData } from "./campaign-types";
+import type { CampaignStatus, NodeKind, WorkflowNodeData } from "./campaign-types";
 import { EXAMPLE_CAMPAIGNS } from "./campaign-examples";
 
 export type UserCampaign = {
@@ -68,11 +68,36 @@ export function useUserCampaigns(): UserCampaign[] {
 }
 
 /**
+ * Content nodes bind a merchant's own agent or channel template. Per the
+ * guidance-first contract, an Explore clone lands these UNCONFIGURED so the
+ * merchant wires their own: the node and its branch structure are kept, but the
+ * bound agent / template / variable maps are not.
+ */
+const CONTENT_KINDS = new Set<NodeKind>([
+  "voiceCall", "aiChat", "whatsapp", "whatsappFreeform", "rcs", "sms",
+]);
+
+/** Panel-accurate "needs configuration" message per content kind. */
+const NEEDS_CONFIG_ERROR: Partial<Record<NodeKind, string>> = {
+  voiceCall: "Select a voice agent",
+  aiChat: "Select a chat agent",
+  whatsapp: "Select a template",
+  whatsappFreeform: "Pick a WhatsApp Flow",
+  rcs: "Select a template",
+  sms: "Select a DLT template",
+};
+
+/**
  * Deep-clone example nodes and strip the demo-only flags that make them
  * read-only, so the cloned graph is fully editable in the builder. `preset`
  * forces the config panel into read-only mode; `metrics` is the analytics
- * overlay; `runState` is live-run state. Everything else (config, outputs,
- * abTest, locked, valid) is kept so the graph stays complete and wired.
+ * overlay; `runState` is live-run state.
+ *
+ * Guidance-first: a cloned CONTENT node keeps its name and its branch structure
+ * (outputs / edges) but drops its bound config and lands `valid: false` ("needs
+ * configuration"), so the merchant must wire its own agent / template /
+ * variables before the campaign can publish. Logic and system nodes keep their
+ * config, so the proven shape stays intact and the publish gate holds.
  */
 function toEditableNodes(nodes: Node<WorkflowNodeData>[]): Node<WorkflowNodeData>[] {
   return nodes.map((n) => {
@@ -80,6 +105,12 @@ function toEditableNodes(nodes: Node<WorkflowNodeData>[]): Node<WorkflowNodeData
     const data: WorkflowNodeData = { ...cloned.data, runState: "idle" };
     delete data.preset;
     delete data.metrics;
+
+    if (CONTENT_KINDS.has(data.kind)) {
+      data.config = {};
+      data.valid = false;
+      data.error = NEEDS_CONFIG_ERROR[data.kind] ?? "Needs configuration";
+    }
     return { ...cloned, data };
   });
 }
