@@ -1,5 +1,5 @@
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { AppShell, PageHeader } from "@/components/app/AppShell";
 import { PageTabs } from "@/components/app/Tabs";
 import { Button } from "@/components/ui/button";
@@ -20,17 +20,15 @@ import {
   Plus, Search, MoreHorizontal, Copy, Workflow,
   CircleDashed, CircleCheck, CircleX, CirclePause, CircleDot,
   Pause, Play, Square, ArrowUp, ArrowDown, ChevronsUpDown, Check,
-  Upload, Download, FileSpreadsheet, Database, ChevronLeft, ChevronRight,
+  ChevronLeft, ChevronRight,
   Webhook,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { STATUS_TONE, type CampaignStatus } from "@/lib/campaign-types";
 import { EXAMPLE_CAMPAIGN_NAMES, EXAMPLE_CAMPAIGNS } from "@/lib/campaign-examples";
-import { useUserCampaigns } from "@/lib/campaign-store";
 import { lockFreeformWorkflow } from "@/lib/freeform-types";
 import { CreateRunDialog, type CampaignOption, type CreateRunPayload } from "@/components/workflow/CreateRunDialog";
-import { CSV_LIBRARY, makeCsvAsset, type CsvAsset } from "@/lib/data-library";
 
 
 export const Route = createFileRoute("/campaigns/")({
@@ -88,6 +86,10 @@ const EXAMPLE_ROWS: CampaignRow[] = EXAMPLE_CAMPAIGN_NAMES.map((e, i) => ({
   activeRuns: e.status === "ready" ? RUN_SEED[i % RUN_SEED.length] : 0,
 }));
 
+// Only the sales-team example library is shown — older demo campaigns were
+// retired so the platform stays contextual to these examples end-to-end.
+const INITIAL: CampaignRow[] = [...EXAMPLE_ROWS];
+
 const STATES: CampaignStatus[] = ["draft", "ready"];
 
 const LAST_RUN_META: Record<LastRunStatus, { icon: typeof CircleDashed; tone: string; label: string }> = {
@@ -140,54 +142,12 @@ const RUNS: RunRow[] = [
   { id: "r_8414", campaign: "E-commerce · Price Drop",       status: "completed",  runType: "recurring", triggerMode: "api",    startedAt: "Yesterday, 09:00 AM",completedAt: "Yesterday, 10:12 AM", leadsProcessed: 980 },
 ];
 
-type Tab = "data" | "campaigns" | "runs";
+type Tab = "campaigns" | "runs";
 
 function CampaignList() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("campaigns");
-  // User-created campaigns (e.g. workflows added from Pi Studio → Explore) are
-  // merged above the sales-team example library, newest first, so an added
-  // workflow appears at the top of the list immediately.
-  const userCampaigns = useUserCampaigns();
-  const rows = useMemo<CampaignRow[]>(() => {
-    const userRows: CampaignRow[] = userCampaigns.map((c) => ({
-      id: c.id,
-      name: c.name,
-      state: c.status,
-      createdAt: "Just now",
-      createdAtTs: c.createdAtTs,
-      lastEdited: "just now",
-      lastEditedTs: c.createdAtTs,
-      runType: "one-time",
-      lastRun: "—",
-      activeRuns: 0,
-    }));
-    return [...userRows, ...EXAMPLE_ROWS];
-  }, [userCampaigns]);
-
-  // Data library (CSV library tab — scope C1–C3). Shared source of truth with
-  // the Run modal's "select previously uploaded CSV" dropdown (WS6).
-  const [assets, setAssets] = useState<CsvAsset[]>(() =>
-    [...CSV_LIBRARY].sort((a, b) => b.uploadedTs - a.uploadedTs),
-  );
-  const fileRef = useRef<HTMLInputElement>(null);
-  const onPickCsv = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // allow re-selecting the same file
-    if (!file) return;
-    // v1: read file-level metadata only — never parse or store row contents.
-    const asset = makeCsvAsset({
-      id: `csv_${Date.now()}`,
-      name: file.name,
-      uploadedTs: Date.now(),
-      columns: [],
-      rowCount: 0,
-      sizeKb: Math.max(1, Math.round(file.size / 1024)),
-      source: "uploaded",
-    });
-    setAssets((prev) => [asset, ...prev]);
-    toast.success("CSV added to library", { description: file.name });
-  };
+  const [rows] = useState<CampaignRow[]>(INITIAL);
   const [query, setQuery] = useState("");
   const [fState, setFState] = useState<"all" | CampaignStatus>("all");
   const [createOpen, setCreateOpen] = useState(false);
@@ -305,11 +265,7 @@ function CampaignList() {
         title="Campaigns"
         description="Design and orchestrate every customer journey across channels."
         actions={
-          tab === "data" ? (
-            <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={() => fileRef.current?.click()}>
-              <Upload className="h-3.5 w-3.5" /> Upload CSV
-            </Button>
-          ) : tab === "campaigns" ? (
+          tab === "campaigns" ? (
             <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setCreateOpen(true)}>
               <Plus className="h-3.5 w-3.5" /> Create campaign
             </Button>
@@ -322,17 +278,8 @@ function CampaignList() {
 
       />
 
-      <input
-        ref={fileRef}
-        type="file"
-        accept=".csv,text/csv"
-        className="hidden"
-        onChange={onPickCsv}
-      />
-
       <PageTabs<Tab>
         tabs={[
-          { id: "data", label: "Data", count: assets.length },
           { id: "campaigns", label: "Campaigns", count: rows.length },
           { id: "runs", label: "Runs", count: runningCount },
         ]}
@@ -340,9 +287,7 @@ function CampaignList() {
         onChange={setTab}
       />
 
-      {tab === "data" ? (
-        <DataLibraryPanel assets={assets} onUpload={() => fileRef.current?.click()} />
-      ) : tab === "campaigns" ? (
+      {tab === "campaigns" ? (
         <>
           {/* Toolbar */}
           <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -692,74 +637,6 @@ function CampaignList() {
   );
 }
 
-
-// ============= Data library (CSV library tab — scope C2) =============
-// File-level metadata only — columns CSV Name / Date Uploaded / Download.
-// No row-data preview in v1.
-function DataLibraryPanel({ assets, onUpload }: { assets: CsvAsset[]; onUpload: () => void }) {
-  if (assets.length === 0) {
-    return (
-      <div className="flex flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card/40 px-6 py-20 text-center">
-        <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-border bg-secondary">
-          <Database className="h-6 w-6 text-muted-foreground" />
-        </div>
-        <h3 className="text-base font-semibold">No CSVs yet</h3>
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          Upload a CSV to reuse it as a campaign audience. Files uploaded during a run show up here automatically.
-        </p>
-        <Button size="sm" className="mt-5 h-8 gap-1.5 text-xs" onClick={onUpload}>
-          <Upload className="h-3.5 w-3.5" /> Upload CSV
-        </Button>
-      </div>
-    );
-  }
-
-  return (
-    <div className="overflow-hidden rounded-xl border border-border bg-card">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-border bg-secondary/30 text-[11px] uppercase tracking-wider text-muted-foreground">
-            <th className="px-4 py-2.5 text-left font-medium">CSV Name</th>
-            <th className="px-4 py-2.5 text-left font-medium">Date Uploaded</th>
-            <th className="w-32 px-4 py-2.5 text-right font-medium">Download</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-border">
-          {assets.map((a) => (
-            <tr key={a.id} className="transition-colors hover:bg-accent/30">
-              <td className="px-4 py-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-border bg-secondary/40">
-                    <FileSpreadsheet className="h-4 w-4 text-muted-foreground" />
-                  </span>
-                  <div className="min-w-0">
-                    <p className="truncate font-medium">{a.name}</p>
-                    <p className="text-[11px] text-muted-foreground">
-                      {a.rowCount > 0 ? `${a.rowCount.toLocaleString("en-IN")} rows · ` : ""}
-                      {a.sizeKb >= 1024 ? `${(a.sizeKb / 1024).toFixed(1)} MB` : `${a.sizeKb} KB`}
-                      {a.source === "run" ? " · added from a run" : ""}
-                    </p>
-                  </div>
-                </div>
-              </td>
-              <td className="px-4 py-3 text-[12px] text-muted-foreground">{a.uploadedAt}</td>
-              <td className="px-4 py-3 text-right">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="h-8 gap-1.5 text-xs"
-                  onClick={() => toast.success("Download started", { description: a.name })}
-                >
-                  <Download className="h-3.5 w-3.5" /> Download
-                </Button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 function cap(s: string) { return s[0].toUpperCase() + s.slice(1); }
 

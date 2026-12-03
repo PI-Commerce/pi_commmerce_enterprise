@@ -130,7 +130,7 @@ function FreeformBuilderInner({ id }: { id: string }) {
   }, [id, name, status]);
 
   const handleExit = useCallback(() => {
-    navigate({ to: "/channels/whatsapp" });
+    navigate({ to: "/whatsapp-flows" });
   }, [navigate]);
 
   // "Duplicate to edit" — the only edit path on a locked workflow. Clones the

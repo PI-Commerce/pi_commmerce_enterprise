@@ -45,6 +45,12 @@ export type WaMessage = {
   clickedUrl: string | null;
   clickedUrlLabel: string | null;
   urlClickedAt: string | null;
+  /** Human label of the template quick-reply button or interactive button the
+   *  recipient tapped, if any. Requires backend stitch with Incoming Messages
+   *  webhook (match context.id to outbound wamid). First tap only. PICOM-7878. */
+  quickReplyButtonLabel: string | null;
+  /** ISO8601 timestamp of the tap. PICOM-7878. */
+  quickReplyClickedAt: string | null;
   failedAt: string | null;
   lastUpdated: string;
   errorCode: string | null;
@@ -88,6 +94,20 @@ const URL_BUTTONS: { label: string; destBase: string }[] = [
   { label: "Track delivery", destBase: "https://acme.example.com/track/" },
   { label: "Confirm appointment", destBase: "https://acme.example.com/confirm/" },
   { label: "Apply now", destBase: "https://acme.example.com/apply/" },
+];
+
+/**
+ * Illustrative quick-reply and interactive-button labels. Comes from stitching
+ * the Incoming Messages webhook (type=button carries {{button.text}}, and
+ * type=interactive carries {{interactive.button_reply.title}}). PICOM-7878.
+ */
+const QUICK_REPLIES: string[] = [
+  "Yes, I'm interested",
+  "No thanks",
+  "Talk to agent",
+  "Call me back",
+  "Send details",
+  "Not now",
 ];
 
 const OUTCOME_MIX: { status: WaStatus; p: number }[] = [
@@ -184,6 +204,22 @@ export function buildWaMessages({ run, node }: WaRef, limit = 120): WaMessage[] 
       ? isoFromMinutes(l.updatedDate, sentMin + (delLatency + clickLatency) / 60)
       : null;
 
+    // Quick-reply / interactive-button tap signal (Incoming Messages webhook
+    // stitched by context.id = outbound wamid). Illustrative: Replied rows
+    // are clearly replies; a slice land on a button tap vs a free-text reply.
+    // Read rows can also carry a tap (recipient tapped without typing).
+    const tapRoll = r();
+    const didTap =
+      (status === "Replied" && tapRoll < 0.6) ||
+      (status === "Read" && tapRoll < 0.1);
+    const quickReplyButtonLabel = didTap
+      ? QUICK_REPLIES[Math.floor(r() * QUICK_REPLIES.length)]
+      : null;
+    const tapLatency = Math.round(60 + r() * 1800);
+    const quickReplyClickedAt = didTap
+      ? isoFromMinutes(l.updatedDate, sentMin + (delLatency + tapLatency) / 60)
+      : null;
+
     return {
       id: l.id,
       phone: l.phone,
@@ -202,6 +238,8 @@ export function buildWaMessages({ run, node }: WaRef, limit = 120): WaMessage[] 
       clickedUrl,
       clickedUrlLabel,
       urlClickedAt,
+      quickReplyButtonLabel,
+      quickReplyClickedAt,
       failedAt: failed,
       lastUpdated: urlClickedAt ?? failed ?? replied ?? read ?? delivered ?? sent,
       errorCode: err?.code ?? null,
@@ -212,10 +250,9 @@ export function buildWaMessages({ run, node }: WaRef, limit = 120): WaMessage[] 
 }
 
 export function waMessagesToCsv(rows: WaMessage[]): string {
-  // Matches PICOM-6131: 20 columns in the agreed order. Prod columns kept name
-  // for name; 14 new columns slot in around them. URL click triplet
-  // (clicked_url, clicked_url_label, url_clicked_at) sits right after
-  // replied_at so all interaction signals group together.
+  // Matches PICOM-6131 + PICOM-7878: 22 columns in the agreed order. Prod
+  // columns kept name for name; interaction signals group together: URL click
+  // triplet right after replied_at, then the quick-reply pair.
   const head = [
     "Recipient",
     "Lead ID",
@@ -233,6 +270,8 @@ export function waMessagesToCsv(rows: WaMessage[]): string {
     "clicked_url",
     "clicked_url_label",
     "url_clicked_at",
+    "quick_reply_button_label",
+    "quick_reply_clicked_at",
     "failed_at",
     "Last Updated",
     "error_code",
@@ -255,6 +294,8 @@ export function waMessagesToCsv(rows: WaMessage[]): string {
     m.clickedUrl ?? "",
     m.clickedUrlLabel ?? "",
     m.urlClickedAt ?? "",
+    m.quickReplyButtonLabel ?? "",
+    m.quickReplyClickedAt ?? "",
     m.failedAt ?? "",
     m.lastUpdated,
     m.errorCode ?? "",

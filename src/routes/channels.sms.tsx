@@ -9,10 +9,8 @@ export const Route = createFileRoute("/channels/sms")({
 });
 
 /**
- * Channels → SMS. A thin header over the Overview (the DLT setup). SMS templates
- * are no longer mirrored here — they live in **Pi Studio**, the single
- * cross-channel template registry (SMS entries are imported from the DLT portal,
- * view-only).
+ * Channels → SMS. A thin header, then the DLT setup overview. Templates moved
+ * to the shared /templates surface.
  *
  * The header carries no connection actions: SMS is provisioned by Pi Commerce
  * operations from the backend, so there is no connect / reconnect / disconnect
@@ -30,13 +28,13 @@ function SmsManage() {
           <div className="min-w-0">
             <h1 className="text-[22px] font-semibold tracking-tight">SMS</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Your DLT registration. Templates for SMS campaign nodes live in Pi Studio.
+              Your DLT registration and SMS sender setup.
             </p>
           </div>
         </div>
 
         {/* Body */}
-        <div className="mt-6 min-h-0 flex-1">
+        <div className="min-h-0 flex-1">
           <SmsOverview config={config} />
         </div>
       </div>

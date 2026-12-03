@@ -9,10 +9,8 @@ export const Route = createFileRoute("/channels/rcs")({
 });
 
 /**
- * Channels → RCS. A thin header over the Overview (the brand/bot setup). RCS
- * templates are no longer managed here — they live in **Pi Studio**, the single
- * cross-channel template registry, so provider approval (Jio / Netcore-VI) and
- * status have one home.
+ * Channels → RCS. A thin header, then the brand/bot setup overview. Templates
+ * moved to the shared /templates surface.
  *
  * RCS is provisioned by Pi Commerce operations from the backend (brands + bots
  * onboarded via the DLT/vendor flow), so the header carries no connection
@@ -29,13 +27,13 @@ function RcsManage() {
           <div className="min-w-0">
             <h1 className="text-[22px] font-semibold tracking-tight">RCS</h1>
             <p className="mt-1 text-sm text-muted-foreground">
-              Your registered brands and agents. Templates for RCS campaign nodes live in Pi Studio.
+              Your registered brands and agents.
             </p>
           </div>
         </div>
 
         {/* Body */}
-        <div className="mt-6 min-h-0 flex-1">
+        <div className="min-h-0 flex-1">
           <RcsOverview config={config} />
         </div>
       </div>
