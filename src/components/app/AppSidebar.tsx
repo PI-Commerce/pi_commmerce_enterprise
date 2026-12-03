@@ -4,7 +4,7 @@ import {
   LayoutDashboard, Bot, BarChart3, Plug, Settings, Command,
   PanelLeftClose, PanelLeftOpen, Radio, ChevronRight, MessageCircle, MessageSquare, MessageSquareText,
   Inbox, Code2, Workflow, Send, FileText, Sparkles, ArrowDownLeft, Phone,
-  Users, UserCheck, Palette, Wrench, Waypoints, ArrowRight, ArrowLeft, RotateCw, PieChart,
+  Users, UserCheck, LayoutTemplate, Wrench, Waypoints, ArrowRight, ArrowLeft, RotateCw, PieChart,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRegion } from "@/lib/region";
@@ -33,7 +33,7 @@ const buildingBlockItems: NavItem[] = [
   { to: "/agents", label: "Agents", icon: Bot, caption: "AI", captionIcon: Sparkles },
   { to: "/tools", label: "Tools", icon: Wrench },
   { to: "/whatsapp-flows", label: "WhatsApp Flows", icon: Waypoints },
-  { to: "/pi-studio", label: "Pi Studio", icon: Palette, caption: "templates & assets" },
+  { to: "/templates", label: "Templates", icon: LayoutTemplate, caption: "all channels" },
 ];
 
 const leadsItems: NavItem[] = [

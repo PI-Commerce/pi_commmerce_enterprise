@@ -39,7 +39,7 @@ function CampaignBuilder() {
   const navigate = useNavigate();
   const isNew = id === "new";
   const example = EXAMPLE_CAMPAIGNS[id];
-  // User campaigns (e.g. workflows added from Pi Studio → Explore) are editable
+  // User campaigns (e.g. workflows added from Templates → Explore) are editable
   // clones persisted in the campaign store. They're not `example`s, so they
   // behave like a freshly-created campaign here (auto-promote to Ready when the
   // graph validates, saveable, no seeded version history).

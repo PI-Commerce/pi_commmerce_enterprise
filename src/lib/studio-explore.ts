@@ -1,5 +1,5 @@
 /**
- * Pi Studio — **Explore** catalog.
+ * Templates workspace — **Explore** catalog.
  *
  * Explore is the "ready to use" gallery: curated, prefilled starting points a
  * merchant can preview and then drop straight into the matching builder with one

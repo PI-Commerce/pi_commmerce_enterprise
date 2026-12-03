@@ -11,6 +11,7 @@
  */
 import type { NodeKind, NodeOutput, WorkflowNodeData } from "./campaign-types";
 import { SEED_TEMPLATES, type TemplateButton, type WaTemplate } from "./waba-templates";
+import { getWaTemplates } from "./waba-templates-store";
 import { resolveAgent } from "./agent-data";
 import { getTool } from "./tool-registry";
 import { resolveSmsTemplate } from "./sms-store";
@@ -35,11 +36,15 @@ export function isBranchableButton(b: TemplateButton): boolean {
 }
 
 /** Resolve by template id (showcase campaigns store ids) or by name (the journey
- *  library stores readable names like "renewal_link_v1"). */
+ *  library stores readable names like "renewal_link_v1"). Reads the live shared
+ *  store, so templates created or edited in Templates → Channel Templates resolve
+ *  everywhere (node handles, variables, analytics), with the seed as fallback. */
 export function resolveWaTemplate(idOrName?: string): WaTemplate | undefined {
   if (!idOrName) return undefined;
-  return SEED_TEMPLATES.find((t) => t.id === idOrName)
-    ?? SEED_TEMPLATES.find((t) => t.name === idOrName);
+  const live = getWaTemplates();
+  return live.find((t) => t.id === idOrName)
+    ?? live.find((t) => t.name === idOrName)
+    ?? SEED_TEMPLATES.find((t) => t.id === idOrName || t.name === idOrName);
 }
 
 /** Trackable freeform reply — the lead typed a message instead of tapping a button. */

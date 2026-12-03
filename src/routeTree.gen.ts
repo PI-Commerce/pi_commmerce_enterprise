@@ -11,6 +11,7 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as WhatsappFlowsRouteImport } from './routes/whatsapp-flows'
 import { Route as ToolsRouteImport } from './routes/tools'
+import { Route as TemplatesRouteImport } from './routes/templates'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as PiStudioRouteImport } from './routes/pi-studio'
@@ -47,6 +48,11 @@ const WhatsappFlowsRoute = WhatsappFlowsRouteImport.update({
 const ToolsRoute = ToolsRouteImport.update({
   id: '/tools',
   path: '/tools',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TemplatesRoute = TemplatesRouteImport.update({
+  id: '/templates',
+  path: '/templates',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SettingsRoute = SettingsRouteImport.update({
@@ -199,6 +205,7 @@ export interface FileRoutesByFullPath {
   '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/templates': typeof TemplatesRoute
   '/tools': typeof ToolsRoute
   '/whatsapp-flows': typeof WhatsappFlowsRoute
   '/agents/$id': typeof AgentsIdRoute
@@ -226,6 +233,7 @@ export interface FileRoutesByTo {
   '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/templates': typeof TemplatesRoute
   '/tools': typeof ToolsRoute
   '/whatsapp-flows': typeof WhatsappFlowsRoute
   '/agents/$id': typeof AgentsIdRoute
@@ -258,6 +266,7 @@ export interface FileRoutesById {
   '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
+  '/templates': typeof TemplatesRoute
   '/tools': typeof ToolsRoute
   '/whatsapp-flows': typeof WhatsappFlowsRoute
   '/agents/$id': typeof AgentsIdRoute
@@ -291,6 +300,7 @@ export interface FileRouteTypes {
     | '/pi-studio'
     | '/reports'
     | '/settings'
+    | '/templates'
     | '/tools'
     | '/whatsapp-flows'
     | '/agents/$id'
@@ -318,6 +328,7 @@ export interface FileRouteTypes {
     | '/pi-studio'
     | '/reports'
     | '/settings'
+    | '/templates'
     | '/tools'
     | '/whatsapp-flows'
     | '/agents/$id'
@@ -349,6 +360,7 @@ export interface FileRouteTypes {
     | '/pi-studio'
     | '/reports'
     | '/settings'
+    | '/templates'
     | '/tools'
     | '/whatsapp-flows'
     | '/agents/$id'
@@ -381,6 +393,7 @@ export interface RootRouteChildren {
   PiStudioRoute: typeof PiStudioRoute
   ReportsRoute: typeof ReportsRoute
   SettingsRoute: typeof SettingsRoute
+  TemplatesRoute: typeof TemplatesRoute
   ToolsRoute: typeof ToolsRoute
   WhatsappFlowsRoute: typeof WhatsappFlowsRoute
   InboxIdRoute: typeof InboxIdRoute
@@ -401,6 +414,13 @@ declare module '@tanstack/react-router' {
       path: '/tools'
       fullPath: '/tools'
       preLoaderRoute: typeof ToolsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/templates': {
+      id: '/templates'
+      path: '/templates'
+      fullPath: '/templates'
+      preLoaderRoute: typeof TemplatesRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/settings': {
@@ -673,6 +693,7 @@ const rootRouteChildren: RootRouteChildren = {
   PiStudioRoute: PiStudioRoute,
   ReportsRoute: ReportsRoute,
   SettingsRoute: SettingsRoute,
+  TemplatesRoute: TemplatesRoute,
   ToolsRoute: ToolsRoute,
   WhatsappFlowsRoute: WhatsappFlowsRoute,
   InboxIdRoute: InboxIdRoute,

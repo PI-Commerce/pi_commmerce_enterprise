@@ -16,10 +16,10 @@ import {
   filterExplore, exploreTypeCounts,
   type ExploreItem, type ExploreType, type ExploreTypeFilter, type ExploreCollection,
 } from "@/lib/studio-explore";
-import type { StudioTemplate, StudioChannel } from "@/lib/studio-model";
 import {
-  StudioTemplateEditor, PhoneScreen, WA_SAMPLES, namedValues, WaButtonIcon, RcsButtonIcon,
-} from "@/components/studio/StudioTemplateEditor";
+  PhoneScreen, WA_SAMPLES, namedValues, WaButtonIcon, RcsButtonIcon,
+} from "@/components/studio/preview-bits";
+import { setTemplateHandoff } from "@/lib/template-handoff";
 import { fillVariables, type WaTemplate } from "@/lib/waba-templates";
 import { fillRcsVariables, templatePlaceholders, type RcsTemplate } from "@/lib/rcs-templates";
 import { getAgentTemplate, type AgentRecord } from "@/lib/agent-data";
@@ -73,28 +73,31 @@ const useLabel = (type: ExploreType) => (type === "workflow" ? "Add workflow" : 
 /* ========================================================================= */
 
 /**
- * Pi Studio → **Explore**. A gallery of ready-to-use starting points: end-to-end
- * workflows, WhatsApp / RCS templates (with placeholder variables), and
- * agents (tools + prompt already wired). Filter by type pill, collection tab
- * and search; **Preview** opens a channel-styled look, and **Use this** drops the
- * item straight into the matching builder:
+ * Templates → **Explore**. A gallery of ready-to-use starting points, common to
+ * every merchant: end-to-end workflows, WhatsApp / RCS templates (with
+ * placeholder variables), and agents (tools + prompt already wired). Filter by
+ * type pill, collection tab and search; **Preview** opens a channel-styled look,
+ * and **Use this** drops the item straight into the matching builder:
  *
- *  - template → the Studio editor in *clone* mode (tweak + submit for approval)
+ *  - template → Channel Templates, opening that channel's builder pre-filled as a
+ *    copy (tweak + submit for approval). Handed over via {@link setTemplateHandoff}.
  *  - agent    → the Agent builder, hydrated from the template
  *  - workflow → cloned into an editable campaign (added to Campaigns) and opened
  *
  * SMS is intentionally absent — SMS templates are registered off-platform on the
  * DLT portal, so there's no in-product builder for a "Use this" to open into.
  */
-export function StudioExplore() {
+export function StudioExplore({ onUseTemplate }: {
+  /** Switch the page to Channel Templates on this channel (the builder opens from the handoff). */
+  onUseTemplate: (channel: "whatsapp" | "rcs") => void;
+}) {
   const navigate = useNavigate();
   const [type, setType] = useState<ExploreTypeFilter>("all");
   const [collection, setCollection] = useState<ExploreCollection | "all">("all");
   const [q, setQ] = useState("");
 
-  // Preview dialog (click a card) and the clone editor (template "Use this").
+  // Preview dialog (click a card).
   const [preview, setPreview] = useState<ExploreItem | null>(null);
-  const [clone, setClone] = useState<StudioTemplate | null>(null);
 
   const counts = useMemo(() => exploreTypeCounts(), []);
   const items = useMemo(
@@ -119,7 +122,14 @@ export function StudioExplore() {
     }
     if (item.template) {
       setPreview(null);
-      setClone(item.template);
+      const raw = item.template.raw;
+      if (raw.channel === "whatsapp") {
+        setTemplateHandoff({ channel: "whatsapp", template: raw.template });
+        onUseTemplate("whatsapp");
+      } else if (raw.channel === "rcs") {
+        setTemplateHandoff({ channel: "rcs", template: raw.template });
+        onUseTemplate("rcs");
+      }
     }
   };
 
@@ -203,19 +213,6 @@ export function StudioExplore() {
         onOpenChange={(o) => { if (!o) setPreview(null); }}
         onUse={() => preview && useItem(preview)}
       />
-
-      {/* Template "Use this" → clone editor (writes to the channel store, shows in
-          Templates + Channels, lands on save / submit for approval). */}
-      {clone && (
-        <StudioTemplateEditor
-          key={`clone:${clone.uid}`}
-          open={!!clone}
-          onOpenChange={(o) => { if (!o) setClone(null); }}
-          channel={clone.channel as StudioChannel}
-          mode="clone"
-          existing={clone}
-        />
-      )}
     </div>
   );
 }

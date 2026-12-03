@@ -1,7 +1,7 @@
 /**
- * Pi Studio — unified template model.
+ * Templates workspace — unified template model.
  *
- * Pi Studio is the cross-channel template + asset workspace. Each channel keeps
+ * Templates is the cross-channel template + asset workspace. Each channel keeps
  * its own, genuinely-different template shape (WhatsApp numbered `{{1}}` vars and
  * Meta approval; RCS named vars + rich cards + provider approval; SMS DLT records
  * with no approval state). Rather than flatten those into one lossy row, Studio
@@ -114,7 +114,6 @@ const WA_FORMAT_LABEL: Record<TemplateFormat, string> = {
   IMAGE: "Image",
   VIDEO: "Video",
   DOCUMENT: "Document",
-  CAROUSEL: "Carousel",
 };
 
 function fromWa(t: WaTemplate): StudioTemplate {
@@ -186,7 +185,7 @@ export function buildStudioTemplates(
 
 /**
  * Reactive unified template list. All three channels subscribe to their shared
- * stores, so a template created/edited anywhere (Channels pages, Pi Studio) shows
+ * stores, so a template created/edited anywhere (Templates, Journeys, Broadcasts) shows
  * up here immediately.
  */
 export function useStudioTemplates(): StudioTemplate[] {

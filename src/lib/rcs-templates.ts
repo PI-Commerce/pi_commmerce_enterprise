@@ -1,6 +1,6 @@
 /**
  * RCS templates — demo data + types for the RCS Template Registry
- * (Channels → RCS → Templates tab).
+ * (Templates → Channel Templates → RCS).
  *
  * RCS (Rich Communication Services, Google's RBM) templates are richer than SMS:
  * a template is either a plain **Text** message or a **Rich card** (media + title
@@ -58,12 +58,23 @@ export type RcsMedia = {
   orientation: RcsCardOrientation;
   height?: RcsMediaHeight;
   alignment?: RcsAlignment;
-  /** Where the media came from — a pasted URL or an upload. */
-  source: "url" | "upload";
-  /** Set when source === "url". */
+  /**
+   * Where the media came from: a pasted URL, a legacy upload, or an asset from
+   * the shared library (Templates → Assets), which carries a public URL.
+   */
+  source: "url" | "upload" | "asset";
+  /** Public URL (set for "url" and "asset"). */
   url?: string;
-  /** Set when source === "upload" — the file name (prototype: no real bytes). */
+  /** File name (uploads, and library assets for display). */
   fileName?: string;
+  /** Library asset id when source === "asset". */
+  assetId?: string;
+  /** Renderable preview (object / data URL in this prototype). */
+  previewUrl?: string;
+  mime?: string;
+  sizeBytes?: number;
+  pixelWidth?: number;
+  pixelHeight?: number;
   /** Optional poster thumbnail (video only) — a public URL or an upload. */
   thumbnail?: {
     source: "url" | "upload";
@@ -385,7 +396,7 @@ export function validateRcsTemplate(
     if (!t.title?.trim()) errors.push("Card title is required for a rich card.");
     const m = t.media;
     if (!m) errors.push("Media is required for a rich card.");
-    else if (m.source === "url" && !m.url?.trim()) errors.push("Media URL is required.");
+    else if ((m.source === "url" || m.source === "asset") && !m.url?.trim()) errors.push("Media is required: choose from Assets, upload, generate or use a URL.");
     else if (m.source === "upload" && !m.fileName?.trim()) errors.push("Upload a media file.");
   }
 

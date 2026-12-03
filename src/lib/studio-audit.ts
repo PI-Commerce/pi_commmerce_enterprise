@@ -1,5 +1,5 @@
 /**
- * Pi Studio — audit trail.
+ * Templates workspace — audit trail.
  *
  * A single append-only activity log across Studio: who did what, to which
  * template or asset, and when. This is the "auditability" pillar (modelled on

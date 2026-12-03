@@ -1,11 +1,11 @@
 /**
  * Shared WhatsApp template registry — module-level store so the Channels →
- * WhatsApp → Templates tab, Pi Studio, and the campaign builder all read and
+ * Templates → Channel Templates, Journeys, Broadcasts and analytics all read and
  * write the same list.
  *
  * WhatsApp templates used to live in component-local `useState` seeded from
  * {@link SEED_TEMPLATES}; that meant a template created in Channels was invisible
- * to Pi Studio (and vice-versa). This mirrors the {@link file://./rcs-store.ts}
+ * to the rest of the app (and vice-versa). This mirrors the {@link file://./rcs-store.ts}
  * pattern (module-level state + `useSyncExternalStore`) so edits propagate across
  * every surface. In-memory only: a hard refresh restores the seed.
  *

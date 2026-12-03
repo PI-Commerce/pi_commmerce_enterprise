@@ -10,16 +10,9 @@
 
 export type TemplateStatus = "Approved" | "Pending" | "Rejected" | "Draft";
 export type TemplateCategory = "Marketing" | "Utility" | "Authentication";
-/**
- * Message format. The first four are single-bubble templates (text, or a media
- * header above the body). `CAROUSEL` is Meta's multi-card format — a text bubble
- * followed by a horizontally-scrollable strip of 2–10 cards, each with its own
- * media header, body and buttons. Carousel media is per-card, so it's handled by
- * {@link TemplateCarouselCard} rather than the single-header plumbing below.
- */
-export type TemplateFormat = "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT" | "CAROUSEL";
-/** Formats that carry a single media header (excludes TEXT and the per-card CAROUSEL). */
-export type MediaHeaderFormat = Exclude<TemplateFormat, "TEXT" | "CAROUSEL">;
+export type TemplateFormat = "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";
+/** Formats that carry a media header. */
+export type MediaHeaderFormat = Exclude<TemplateFormat, "TEXT">;
 export type TemplateButtonType = "URL" | "Phone Number" | "Quick Reply" | "Link Flow";
 
 export type TemplateButton = {
@@ -29,6 +22,8 @@ export type TemplateButton = {
   url?: string;
   urlType?: "Static" | "Dynamic";
   urlSuffix?: string;
+  /** Example value for the dynamic suffix (Meta reviews the resolved URL). */
+  urlSample?: string;
   clickTracking?: boolean;
   /** Phone Number buttons: national number + selected country dial code. */
   phone?: string;
@@ -36,20 +31,23 @@ export type TemplateButton = {
 };
 
 /**
- * One card in a `CAROUSEL` template. Each card carries its own media header
- * (image or video), body copy and up to two buttons. Meta requires every card
- * in a carousel to share the same media type and the same button layout; the
- * editor enforces that, and {@link carouselCardErrors} re-checks it.
+ * The media attached to a template's IMAGE / VIDEO / DOCUMENT header. It is the
+ * sample submitted to Meta for review, and the default media sent when a send
+ * (journey node, broadcast, API call) doesn't override it with its own URL.
+ * Always backed by an asset in the shared library, so it has a public URL.
  */
-export type TemplateCarouselCard = {
-  /** Header media kind for the card. Uniform across the carousel. */
-  mediaKind: "image" | "video";
-  /** Preview URL for the picked/generated media (prototype keeps the URL only). */
-  mediaUrl?: string;
-  /** Display name of the picked media asset. */
-  mediaName?: string;
-  body: string;
-  buttons: TemplateButton[];
+export type TemplateHeaderMedia = {
+  /** Library asset id (Templates → Assets). */
+  assetId?: string;
+  name: string;
+  /** Public HTTPS URL Meta fetches at send time. */
+  url: string;
+  /** Renderable URL for in-app previews (object / data URL in this prototype). */
+  previewUrl?: string;
+  mime?: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
 };
 
 export type WaTemplate = {
@@ -64,8 +62,8 @@ export type WaTemplate = {
   body: string;
   footer?: string;
   buttons?: TemplateButton[];
-  /** Cards for a `CAROUSEL` template (2–10). Undefined for every other format. */
-  cards?: TemplateCarouselCard[];
+  /** Header media for IMAGE / VIDEO / DOCUMENT formats (undefined for TEXT). */
+  headerMedia?: TemplateHeaderMedia;
   /**
    * The WABA this template lives under. Meta approves templates per WABA per
    * language, so the same template name can exist independently across WABAs.
@@ -598,45 +596,7 @@ export const TEMPLATE_LIMITS = {
   footerVarsMax: 0,
   /** Practical cap on body variables. */
   bodyVarsMax: 10,
-  /** Carousel card body is shorter than a standard body bubble. */
-  cardBodyMax: 160,
 } as const;
-
-/* --------------------------- Carousel rules --------------------------- */
-
-/** Meta's card-count bounds for a carousel template. */
-export const MIN_CAROUSEL_CARDS = 2;
-export const MAX_CAROUSEL_CARDS = 10;
-/** Each carousel card allows at most two buttons. */
-export const MAX_CARD_BUTTONS = 2;
-
-/** A fresh, empty carousel card (image header by default). */
-export function emptyCarouselCard(): TemplateCarouselCard {
-  return { mediaKind: "image", body: "", buttons: [] };
-}
-
-/**
- * Validation for a carousel's cards (empty = valid). Enforces the card-count
- * bounds, a body per card, the per-card button cap and required button fields,
- * plus Meta's rule that every card share the same button count.
- */
-export function carouselCardErrors(cards: TemplateCarouselCard[]): string[] {
-  const errors: string[] = [];
-  if (cards.length < MIN_CAROUSEL_CARDS) errors.push(`A carousel needs at least ${MIN_CAROUSEL_CARDS} cards.`);
-  if (cards.length > MAX_CAROUSEL_CARDS) errors.push(`A carousel allows at most ${MAX_CAROUSEL_CARDS} cards.`);
-  cards.forEach((c, i) => {
-    const n = i + 1;
-    if (!c.body.trim()) errors.push(`Card ${n}: add body text.`);
-    else if (c.body.length > TEMPLATE_LIMITS.cardBodyMax) errors.push(`Card ${n}: body exceeds ${TEMPLATE_LIMITS.cardBodyMax} characters.`);
-    if (c.buttons.length > MAX_CARD_BUTTONS) errors.push(`Card ${n}: at most ${MAX_CARD_BUTTONS} buttons.`);
-    for (const e of buttonFieldErrors(c.buttons)) errors.push(`Card ${n}: ${e.replace(/^Button \d+: /, "")}`);
-  });
-  if (cards.length >= MIN_CAROUSEL_CARDS) {
-    const counts = new Set(cards.map((c) => c.buttons.length));
-    if (counts.size > 1) errors.push("Every card must have the same number of buttons.");
-  }
-  return errors;
-}
 
 /** Meta rejects templates whose body starts or ends with a variable. */
 export function bodyEdgeVariable(text: string): boolean {

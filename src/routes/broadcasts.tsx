@@ -21,9 +21,14 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { CSV_LIBRARY, makeCsvAsset, type CsvAsset } from "@/lib/data-library";
-import { SEED_TEMPLATES, templatesForWaba } from "@/lib/waba-templates";
-import { SEED_SMS_TEMPLATES } from "@/lib/sms-templates";
-import { SEED_RCS_TEMPLATES } from "@/lib/rcs-templates";
+import { SEED_TEMPLATES, type WaTemplate } from "@/lib/waba-templates";
+import { SEED_SMS_TEMPLATES, type SmsTemplate } from "@/lib/sms-templates";
+import { SEED_RCS_TEMPLATES, type RcsTemplate } from "@/lib/rcs-templates";
+import { useWaTemplates } from "@/lib/waba-templates-store";
+import { useSmsTemplates } from "@/lib/sms-store";
+import { useRcsTemplates } from "@/lib/rcs-store";
+import { waSlotFor } from "@/lib/media-specs";
+import { MediaSlotField, type MediaValue } from "@/components/studio/MediaSlotField";
 import {
   useWabaConnection, useSelectedWaba, useSelectedPhone, useAllWabas,
   useWorkspaceSession, useSelectedBm,
@@ -467,23 +472,24 @@ function defaultBroadcastName() {
 
 type AssetOption = { id: string; name: string; sub?: string };
 
-function assetsFor(channel: Channel, whatsappWabaId?: string): AssetOption[] {
+/** The live template registries (same stores Templates → Channel Templates writes). */
+type TemplatePools = { wa: WaTemplate[]; sms: SmsTemplate[]; rcs: RcsTemplate[] };
+
+function assetsFor(channel: Channel, pools: TemplatePools, whatsappWabaId?: string): AssetOption[] {
   switch (channel) {
     case "whatsapp": {
       // WhatsApp templates are WABA-scoped in Meta's model. Filter to the
       // currently selected WABA so the broadcast picker only offers templates
       // that will actually resolve when the send fires.
-      const pool = whatsappWabaId
-        ? templatesForWaba(whatsappWabaId)
-        : SEED_TEMPLATES;
+      const pool = whatsappWabaId ? pools.wa.filter((t) => t.wabaId === whatsappWabaId) : pools.wa;
       return pool
         .filter((t) => t.status === "Approved")
-        .map((t) => ({ id: t.id, name: t.name, sub: `${t.category} · ${t.language}` }));
+        .map((t) => ({ id: t.id, name: t.name, sub: `${t.category} · ${t.language}${t.format !== "TEXT" ? ` · ${t.format.toLowerCase()} header` : ""}` }));
     }
     case "sms":
-      return SEED_SMS_TEMPLATES.map((t) => ({ id: t.id, name: t.name, sub: `${t.category} · ${t.senderId}` }));
+      return pools.sms.map((t) => ({ id: t.id, name: t.name, sub: `${t.category} · ${t.senderId}` }));
     case "rcs":
-      return SEED_RCS_TEMPLATES
+      return pools.rcs
         .filter((t) => t.approvalStatus === "Approved")
         .map((t) => ({ id: t.id, name: t.name, sub: t.type === "RICH_CARD" ? "Rich card" : "Text" }));
   }
@@ -542,11 +548,25 @@ function CreateBroadcastDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, prefillChannel, prefillTemplateId]);
 
+  // Live registries, so a template approved in Templates → Channel Templates is
+  // immediately broadcastable (parity with Journeys).
+  const waPool = useWaTemplates();
+  const smsPool = useSmsTemplates();
+  const rcsPool = useRcsTemplates();
   const assets = useMemo(
-    () => (channel ? assetsFor(channel, wabaId) : []),
-    [channel, wabaId],
+    () => (channel ? assetsFor(channel, { wa: waPool, sms: smsPool, rcs: rcsPool }, wabaId) : []),
+    [channel, wabaId, waPool, smsPool, rcsPool],
   );
   const asset = useMemo(() => assets.find((a) => a.id === assetId), [assets, assetId]);
+  // WhatsApp media-header templates need header media at send time: default to
+  // the template's own media, overridable from the library (same rules as the builder).
+  const waTemplate = channel === "whatsapp" ? waPool.find((t) => t.id === assetId) : undefined;
+  const waMediaSlot = waTemplate && waTemplate.format !== "TEXT" ? waSlotFor(waTemplate.format) : null;
+  const [headerMedia, setHeaderMedia] = useState<MediaValue | null>(null);
+  useEffect(() => {
+    const hm = waTemplate?.headerMedia;
+    setHeaderMedia(hm ? { source: hm.assetId ? "asset" : "url", ...hm } : null);
+  }, [waTemplate?.id]);
 
   // Reset asset when channel switches to a set that no longer contains it.
   useEffect(() => {
@@ -585,7 +605,8 @@ function CreateBroadcastDialog({
   // modal itself. Non-whatsapp broadcasts have their identity embedded in the
   // template so those fields don't gate the button.
   const senderValid = channel !== "whatsapp" || (!!bmId && !!wabaId && !!phoneNumberId);
-  const canSend = !!channel && !!asset && !!csv && name.trim().length > 0 && scheduleValid && senderValid;
+  const mediaValid = !waMediaSlot || !!headerMedia;
+  const canSend = !!channel && !!asset && !!csv && name.trim().length > 0 && scheduleValid && senderValid && mediaValid;
 
   const submit = () => {
     if (!canSend || !channel || !asset || !csv) return;
@@ -775,6 +796,18 @@ function CreateBroadcastDialog({
                   Approved templates only. Variables in the template are filled from CSV columns of the same name.
                 </p>
               </div>
+
+              {waMediaSlot && (
+                <div className="space-y-1.5">
+                  <Label className="text-xs">
+                    Header media <span className="text-destructive">*</span>
+                  </Label>
+                  <MediaSlotField slot={waMediaSlot} value={headerMedia} onChange={setHeaderMedia} surface="broadcasts" />
+                  <p className="text-[11px] text-muted-foreground">
+                    Defaults to the template's media. A <span className="font-mono">media_url</span> CSV column overrides it per recipient.
+                  </p>
+                </div>
+              )}
 
               {/* Sender identity — derived from the channel + template.
                   WA now uses the explicit BM/WABA/Phone dropdowns above; SMS/RCS

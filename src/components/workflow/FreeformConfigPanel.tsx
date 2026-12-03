@@ -10,6 +10,10 @@ import {
   ExternalLink,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Library } from "lucide-react";
+import { AssetPicker } from "@/components/studio/AssetPicker";
+import { genFormatsForSlot } from "@/components/studio/MediaSlotField";
+import { waSlotFor, formatMb } from "@/lib/media-specs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -407,8 +411,11 @@ function MediaFields({
   config: FreeformNodeConfig;
   onConfigChange: (p: Partial<FreeformNodeConfig>) => void;
 }) {
-  // v1: URL only. Force the mediaSource to url so downstream validation +
-  // preview render the URL input. Upload is deferred (needs backend storage).
+  // Media is always sent by public URL. It can be typed, or picked / uploaded /
+  // generated through the shared Assets library (same channel checks as the
+  // template builder; uploads land in Templates → Assets).
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const slot = waSlotFor(kind === "image" ? "IMAGE" : kind === "video" ? "VIDEO" : "DOCUMENT");
   if (config.mediaSource !== "url") {
     onConfigChange({ mediaSource: "url" });
   }
@@ -422,7 +429,7 @@ function MediaFields({
         <Field label="Media URL" required>
           <Input
             value={config.mediaUrl ?? ""}
-            onChange={(e) => onConfigChange({ mediaUrl: e.target.value })}
+            onChange={(e) => onConfigChange({ mediaUrl: e.target.value, mediaBlobUrl: undefined, mediaFileName: undefined })}
             placeholder={
               kind === "image"
                 ? "https://…/image.jpg"
@@ -431,6 +438,23 @@ function MediaFields({
                   : "https://…/file.pdf"
             }
             className="h-9"
+          />
+          <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+            <Button type="button" variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={() => setPickerOpen(true)}>
+              <Library className="h-3 w-3" /> Choose from Assets
+            </Button>
+            {config.mediaFileName && <span className="truncate text-[10.5px] text-success">{config.mediaFileName} · from Assets</span>}
+          </div>
+          <p className="mt-1 text-[10.5px] text-muted-foreground">
+            {slot.exts.map((e) => e.toUpperCase()).join(", ")} up to {formatMb(slot.maxBytes)}. Public HTTPS links only.
+          </p>
+          <AssetPicker
+            open={pickerOpen}
+            onOpenChange={setPickerOpen}
+            slot={slot}
+            genFormats={genFormatsForSlot(slot)}
+            surface="freeform-flows"
+            onPick={(a) => onConfigChange({ mediaUrl: a.url, mediaFileName: a.name, mediaBlobUrl: a.previewUrl })}
           />
         </Field>
 

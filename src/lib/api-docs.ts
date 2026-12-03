@@ -498,7 +498,7 @@ export const ENDPOINTS: Endpoint[] = [
     title: "Register SMS Templates",
     short: "Register one or many DLT-approved SMS templates on Pi Commerce.",
     description:
-      "Registers DLT-approved SMS templates against a provisioned PE + Sender ID. Same seven fields as the Channels > SMS > Templates > Add template form. Body is a JSON array of 1 to 500 templates: send an array of one to register a single template, an array of many for a batch. Every row is validated on its own; one bad row never blocks the rest. Templates land active immediately (Pi Commerce mirrors DLT approval; there is no separate approval workflow here).",
+      "Registers DLT-approved SMS templates against a provisioned PE + Sender ID. Same seven fields as the Templates > Channel Templates > SMS > Add template form. Body is a JSON array of 1 to 500 templates: send an array of one to register a single template, an array of many for a batch. Every row is validated on its own; one bad row never blocks the rest. Templates land active immediately (Pi Commerce mirrors DLT approval; there is no separate approval workflow here).",
     auth: AUTH_LINE,
     headers: SMS_TEMPLATE_REGISTER_HEADERS,
     pathParams: [],

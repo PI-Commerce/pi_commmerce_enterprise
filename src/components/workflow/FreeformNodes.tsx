@@ -381,7 +381,7 @@ function MediaThumb({
   // Image: show the actual pixels  -  from public URL, or from the transient
   // object URL created when the user uploaded a file.
   if (kind === "image") {
-    const src = cfg.mediaSource === "url" ? cfg.mediaUrl : cfg.mediaBlobUrl;
+    const src = cfg.mediaSource === "url" ? (cfg.mediaBlobUrl ?? cfg.mediaUrl) : cfg.mediaBlobUrl;
     if (src) {
       return (
         <div className="grid h-32 place-items-center overflow-hidden rounded-md border border-border bg-secondary/30">
@@ -396,7 +396,7 @@ function MediaThumb({
   }
   // Video: if uploaded, use HTML5 <video> with the object URL for a real preview.
   if (kind === "video") {
-    const src = cfg.mediaSource === "url" ? cfg.mediaUrl : cfg.mediaBlobUrl;
+    const src = cfg.mediaSource === "url" ? (cfg.mediaBlobUrl ?? cfg.mediaUrl) : cfg.mediaBlobUrl;
     if (src) {
       return (
         <div className="grid h-32 place-items-center overflow-hidden rounded-md border border-border bg-black">

@@ -128,7 +128,7 @@ export function WorkflowCanvas({
   previewOnly?: boolean;
 }) {
   // Graph source resolution (priority order):
-  //  1. User campaigns (e.g. workflows added from Pi Studio → Explore) carry an
+  //  1. User campaigns (e.g. workflows added from Templates → Explore) carry an
   //     editable, deep-cloned graph — these take precedence so "Add this
   //     workflow" opens its own copy, not the shared example it came from.
   //  2. Pre-built example campaigns ship their own authored (read-only) graph.

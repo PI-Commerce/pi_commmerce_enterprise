@@ -3,7 +3,7 @@
  *
  * The sales-demo campaigns in {@link EXAMPLE_CAMPAIGNS} are authored constants —
  * read-only showcases. This store holds the campaigns a user actually creates in
- * this session, most importantly the ones started from **Pi Studio → Explore**
+ * this session, most importantly the ones started from **Templates → Explore**
  * ("Add this workflow"): cloning an example graph into an editable, saveable
  * campaign that shows up in the Campaigns list *and* opens in the builder.
  *

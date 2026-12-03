@@ -26,7 +26,13 @@ import {
 import { toast } from "sonner";
 import type { WorkflowNodeData, NodeKind, PresetConfig, PresetBranch, PresetCondition, PresetVarMap, PresetValueRemap, NodeOutput } from "@/lib/campaign-types";
 import { NODE_LABELS, SAMPLE_WORKFLOW_VARIABLES, branchConditions } from "@/lib/campaign-types";
-import { SEED_TEMPLATES, templatesForWaba, MEDIA_HINTS, validateMediaUrl, type TemplateFormat } from "@/lib/waba-templates";
+import { SEED_TEMPLATES, MEDIA_HINTS, validateMediaUrl, type TemplateFormat } from "@/lib/waba-templates";
+import { useWaTemplates } from "@/lib/waba-templates-store";
+import { useStudioAssets, assetSrc } from "@/lib/studio-assets";
+import { waSlotFor } from "@/lib/media-specs";
+import { AssetPicker } from "@/components/studio/AssetPicker";
+import { genFormatsForSlot } from "@/components/studio/MediaSlotField";
+import { Library } from "lucide-react";
 import { useSelectedWaba, useWorkspaceSession } from "@/lib/waba-store";
 import type { Waba, WorkspaceSession } from "@/lib/waba-onboarding";
 import {
@@ -1512,9 +1518,14 @@ function WhatsAppCore({
   const nodePhoneId = config?.waPhoneNumberId ?? nodeWaba?.phones[0]?.id ?? "";
   const nodePhone = nodeWaba?.phones.find((p) => p.id === nodePhoneId) ?? nodeWaba?.phones[0] ?? null;
 
+  // Live shared store: templates created / approved in Templates → Channel
+  // Templates are selectable here immediately (parity with RCS and SMS nodes).
+  const liveWaTemplates = useWaTemplates();
   const approvedTemplates = effectiveWabaId
-    ? templatesForWaba(effectiveWabaId).filter((t) => t.status === "Approved")
-    : APPROVED_TEMPLATES_FALLBACK;
+    ? liveWaTemplates.filter((t) => t.wabaId === effectiveWabaId && t.status === "Approved")
+    : liveWaTemplates.filter((t) => t.status === "Approved").length
+      ? liveWaTemplates.filter((t) => t.status === "Approved")
+      : APPROVED_TEMPLATES_FALLBACK;
 
   const setSender = (patch: {
     waPhoneNumberId?: string;
@@ -1538,14 +1549,19 @@ function WhatsAppCore({
   // Media-header templates (IMAGE / VIDEO / DOCUMENT) need one URL per lead, on top
   // of the usual text-variable mapping. Meta accepts either a public URL or an
   // uploaded media ID — we support the URL path only for now.
-  const mediaFormat: Exclude<TemplateFormat, "TEXT" | "CAROUSEL"> | null =
-    template && template.format !== "TEXT" && template.format !== "CAROUSEL" ? template.format : null;
+  const mediaFormat: Exclude<TemplateFormat, "TEXT"> | null =
+    template && template.format !== "TEXT" ? template.format : null;
   const waMediaUrl: PresetVarMap = config?.waMediaUrl ?? { v: "media_url", def: "", mode: "variable" };
   const mediaConstantError =
     mediaFormat && waMediaUrl.mode === "constant" && waMediaUrl.def.trim()
       ? validateMediaUrl(waMediaUrl.def, mediaFormat)
       : null;
   const mediaMapped = !!waMediaUrl.def.trim() && !mediaConstantError;
+  const [mediaPickerOpen, setMediaPickerOpen] = useState(false);
+  const libraryAssets = useStudioAssets();
+  const mediaLibraryAsset = waMediaUrl.mode === "constant"
+    ? libraryAssets.find((a) => a.url === waMediaUrl.def.trim())
+    : undefined;
   const setWaMediaUrl = (def: string, m?: "variable" | "constant") => {
     onChange({ config: { ...config, waMediaUrl: { v: "media_url", def, mode: m ?? waMediaUrl.mode ?? "variable" } } });
   };
@@ -1727,14 +1743,51 @@ function WhatsAppCore({
                       mode={waMediaUrl.mode}
                       onChange={(v, m) => setWaMediaUrl(v, m)}
                     />
+                    {/* Same media rules as the template builder: pick from the shared
+                        library (checked against the WhatsApp header spec), upload or
+                        generate into it, or reuse the template's own header media. */}
+                    {!readOnly && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {template?.headerMedia && (
+                          <Button type="button" variant="outline" size="sm" className="h-7 text-[11px]" onClick={() => setWaMediaUrl(template.headerMedia!.url, "constant")}>
+                            Use template's media
+                          </Button>
+                        )}
+                        <Button type="button" variant="outline" size="sm" className="h-7 gap-1 text-[11px]" onClick={() => setMediaPickerOpen(true)}>
+                          <Library className="h-3 w-3" /> Choose from Assets
+                        </Button>
+                      </div>
+                    )}
+                    {mediaLibraryAsset && (
+                      <div className="flex items-center gap-2 rounded-md border border-border bg-card p-1.5">
+                        {mediaLibraryAsset.kind === "image"
+                          ? <img src={assetSrc(mediaLibraryAsset)} alt="" className="h-9 w-16 rounded object-cover" />
+                          : <span className="grid h-9 w-16 place-items-center rounded bg-secondary text-[9px] uppercase text-muted-foreground">{mediaLibraryAsset.kind}</span>}
+                        <span className="min-w-0 flex-1 truncate text-[11px] text-foreground">{mediaLibraryAsset.name}</span>
+                        <span className="text-[10px] text-success">From Assets</span>
+                      </div>
+                    )}
                     {mediaConstantError ? (
                       <p className="text-[11px] text-destructive">{mediaConstantError}</p>
-                    ) : (
+                    ) : waMediaUrl.mode === "constant" ? (
                       <p className="text-[10.5px] text-muted-foreground">
                         Meta accepts: {MEDIA_HINTS[mediaFormat].accept}. Must be a public HTTPS URL.
-                        Files that exceed the size or format limit are rejected by Meta at send time.
+                        Library assets are checked against these limits before you can pick them.
+                      </p>
+                    ) : (
+                      <p className="text-[10.5px] text-muted-foreground">
+                        Per-lead URL from your data: public HTTPS on your own domain, ending in .{waSlotFor(mediaFormat).exts.join(" / .")}.
+                        Leads with an empty value get the template's header media.
                       </p>
                     )}
+                    <AssetPicker
+                      open={mediaPickerOpen}
+                      onOpenChange={setMediaPickerOpen}
+                      slot={waSlotFor(mediaFormat)}
+                      genFormats={genFormatsForSlot(waSlotFor(mediaFormat))}
+                      surface="journeys"
+                      onPick={(a) => setWaMediaUrl(a.url, "constant")}
+                    />
                   </div>
                 </div>
               </>
@@ -2556,7 +2609,7 @@ function SmsCore({ config, readOnly, mark, onChange }: {
             </Select>
             {senderId && matching.length === 0 && (
               <p className="text-[11px] text-muted-foreground">
-                No templates registered for {category} · {senderId}. Add one under Channels → SMS → Templates.
+                No templates registered for {category} · {senderId}. Add one in Templates → Channel Templates → SMS.
               </p>
             )}
             {template && (
@@ -2764,7 +2817,7 @@ function RcsCore({ config, readOnly, mark, onChange }: {
             </Select>
             {agentId && matching.length === 0 && (
               <p className="text-[11px] text-muted-foreground">
-                No approved templates for {agent?.name ?? agentId}. Add one under Channels → RCS → Templates.
+                No approved templates for {agent?.name ?? agentId}. Add one in Templates → Channel Templates → RCS.
               </p>
             )}
             {template && (

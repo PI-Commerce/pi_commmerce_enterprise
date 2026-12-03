@@ -1,6 +1,6 @@
 /**
  * SMS templates — demo data + types for the SMS Template Registry
- * (Channels → SMS → Templates tab).
+ * (Templates → Channel Templates → SMS).
  *
  * Under India's TRAI/DLT regime the message content + Template ID are approved
  * on the *client's* DLT panel. What lives here is a **copy** of that approved

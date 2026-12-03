@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { Sparkles, Wand2, Check, RefreshCw, Palette } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Sparkles, Wand2, Check, RefreshCw, Palette, ChevronDown, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -7,15 +7,15 @@ import { Label } from "@/components/ui/label";
 import {
   Select, SelectTrigger, SelectValue, SelectContent, SelectItem,
 } from "@/components/ui/select";
-import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { useBrandKit } from "@/lib/studio-brand";
+import { useBrandKit, LOGO_PLACEMENTS } from "@/lib/studio-brand";
 import {
-  generateCandidates, estimateImageBytes,
+  generateCandidates, estimateImageBytes, buildImagePrompt,
   type GenFormat, type GenCandidate,
 } from "@/lib/studio-generate";
 import {
-  formatBytes, todayLabel, upsertStudioAsset, type StudioAsset,
+  formatBytes, todayLabel, upsertStudioAsset, publicAssetUrl, fitsInQuota, daysFromToday,
+  ASSET_POLICY, type StudioAsset, type AssetSurface,
 } from "@/lib/studio-assets";
 import { logStudioEvent, CURRENT_USER } from "@/lib/studio-audit";
 
@@ -26,28 +26,29 @@ const PROMPT_SUGGESTIONS = [
   "Bold flash-sale background",
 ];
 
+const CHANNEL_LABEL = { whatsapp: "WhatsApp", rcs: "RCS" } as const;
+
 /**
- * The shared AI-generation surface. Used in two places — the Assets page
- * (via {@link GenerateAssetDialog}) and inside the template editor's
- * {@link AssetPicker} — so both entry points produce identical, on-brand,
- * channel-spec-correct images from one code path.
+ * The shared AI-generation surface. Used by the Assets page (via
+ * {@link GenerateAssetDialog}) and inside every template builder's media field,
+ * so both entry points produce identical, on-brand, channel-spec-correct images
+ * from one code path.
  *
- * The two things that make this *ours* rather than a generic image model are
- * surfaced right in the UI: a **brand toggle** (every candidate is drawn from the
- * merchant's palette + wordmark) and a **format select** carrying the exact
- * channel spec (so a WhatsApp header can't come out at the wrong aspect ratio).
- * Images are text-light by design — the offer copy lives in the channel's own
- * text fields, so we generate brand *scenes*, not baked-in promo text.
+ * Governance is visible in the UI: the **On-brand** toggle applies the saved
+ * Brand kit (palette, style, tone, logo safe zone, avoid list), the **format**
+ * carries the channel spec, and "Prompt sent to the model" shows the exact
+ * prompt. Images are text-free by design (offer copy lives in the message).
  *
- * On pick, the chosen candidate is saved into the shared asset library with
- * provenance (`aiGenerated` + `prompt`) and an audit event, then handed back via
- * {@link onPicked} so the caller can attach it or just close.
+ * On pick, the candidate is saved to the shared library with a public URL,
+ * provenance (prompt, origin surface), the default valid-until date and an
+ * audit event, then handed back via {@link onPicked}.
  */
 export function AssetGeneratePanel({
   formats,
   defaultFormatId,
   tags,
   validUntil,
+  surface = "assets",
   onPicked,
 }: {
   /** Target sizes offered in the format select (channel-scoped by the caller). */
@@ -56,8 +57,10 @@ export function AssetGeneratePanel({
   defaultFormatId?: string;
   /** Tags stamped onto any saved asset (e.g. the dialog's tag input). */
   tags?: string[];
-  /** Freshness date stamped onto any saved asset. */
+  /** Freshness date stamped onto any saved asset (defaults to the library policy). */
   validUntil?: string;
+  /** Which surface is generating (recorded as the asset's origin). */
+  surface?: AssetSurface;
   /** Called after a candidate is saved to the library. */
   onPicked: (asset: StudioAsset) => void;
 }) {
@@ -67,6 +70,7 @@ export function AssetGeneratePanel({
   const [formatId, setFormatId] = useState(defaultFormatId ?? formats[0]?.id ?? "");
   const [loading, setLoading] = useState(false);
   const [candidates, setCandidates] = useState<GenCandidate[]>([]);
+  const [showPrompt, setShowPrompt] = useState(false);
   const reqId = useRef(0);
 
   const format = formats.find((f) => f.id === formatId) ?? formats[0];
@@ -77,6 +81,11 @@ export function AssetGeneratePanel({
       setFormatId(defaultFormatId ?? formats[0]?.id ?? "");
     }
   }, [formats, formatId, defaultFormatId]);
+
+  const assembled = useMemo(
+    () => (format ? buildImagePrompt({ prompt, brand, useBrand, format }) : null),
+    [prompt, brand, useBrand, format],
+  );
 
   const run = async () => {
     const p = prompt.trim();
@@ -96,19 +105,28 @@ export function AssetGeneratePanel({
   };
 
   const pick = (c: GenCandidate) => {
+    const bytes = estimateImageBytes(c.width, c.height);
+    if (!fitsInQuota(bytes)) {
+      toast.error("Storage quota reached", { description: "Delete unused assets in Templates → Assets to free space." });
+      return;
+    }
+    const id = `asset_gen_${Date.now().toString(36)}`;
+    const name = `${slug(prompt) || "generated"}-${format?.id ?? "image"}.png`;
     const asset: StudioAsset = {
-      id: `asset_gen_${Date.now().toString(36)}`,
-      name: `${slug(prompt) || "generated"}-${format?.id ?? "image"}.svg`,
+      id,
+      name,
       kind: "image",
-      mime: "image/svg+xml",
-      sizeBytes: estimateImageBytes(c.width, c.height),
+      mime: "image/png",
+      sizeBytes: bytes,
       width: c.width,
       height: c.height,
       tags: tags && tags.length ? [...tags] : ["ai-generated"],
-      validUntil: validUntil?.trim() || undefined,
-      url: c.dataUrl,
+      validUntil: validUntil?.trim() || daysFromToday(ASSET_POLICY.defaultValidityDays),
+      url: publicAssetUrl(id, name),
+      previewUrl: c.dataUrl,
       aiGenerated: true,
       prompt: prompt.trim(),
+      origin: { surface, via: "generate" },
       createdBy: CURRENT_USER,
       createdAt: todayLabel(),
     };
@@ -117,13 +135,15 @@ export function AssetGeneratePanel({
       action: "created",
       entity: "asset",
       entityName: asset.name,
-      detail: `AI-generated · ${format?.label ?? `${c.width}×${c.height}`}`,
+      detail: `AI-generated · ${format?.label ?? `${c.width}×${c.height}`}${useBrand ? " · on-brand" : ""}`,
     });
     toast.success("Added to the library", {
       description: `${format?.label ?? "Image"} · ${formatBytes(asset.sizeBytes)}`,
     });
     onPicked(asset);
   };
+
+  const placementLabel = LOGO_PLACEMENTS.find((p) => p.value === brand.logoPlacement)?.label ?? brand.logoPlacement;
 
   return (
     <div className="space-y-4">
@@ -160,7 +180,7 @@ export function AssetGeneratePanel({
       <div className="flex flex-wrap items-end gap-3">
         <div className="min-w-44 flex-1 space-y-1.5">
           <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Format
+            Channel format
           </Label>
           <Select value={formatId} onValueChange={setFormatId}>
             <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
@@ -173,7 +193,9 @@ export function AssetGeneratePanel({
             </SelectContent>
           </Select>
           {format && (
-            <p className="text-[11px] text-muted-foreground">{format.hint}</p>
+            <p className="text-[11px] text-muted-foreground">
+              {format.hint} · fits {format.channels.map((c) => CHANNEL_LABEL[c]).join(" and ")}
+            </p>
           )}
         </div>
 
@@ -186,30 +208,52 @@ export function AssetGeneratePanel({
         </Button>
       </div>
 
-      {/* Brand toggle */}
-      <div className="flex items-start gap-3 rounded-lg border border-border bg-secondary/30 px-3 py-2.5">
-        <Switch id="gen-use-brand" checked={useBrand} onCheckedChange={setUseBrand} className="mt-0.5" />
-        <div className="min-w-0 flex-1">
-          <Label htmlFor="gen-use-brand" className="flex items-center gap-1.5 text-[13px] font-medium">
-            <Palette className="h-3.5 w-3.5 text-muted-foreground" />
-            On-brand ({brand.brandName})
-          </Label>
-          <p className="mt-0.5 text-[11px] text-muted-foreground">
-            Draw every candidate from your brand palette and wordmark. Turn off for a neutral look.
-          </p>
-          {useBrand && (
-            <div className="mt-1.5 flex items-center gap-1">
-              {brand.palette.slice(0, 6).map((c, i) => (
-                <span
-                  key={`${c}-${i}`}
-                  className="h-4 w-4 rounded-full border border-border"
-                  style={{ backgroundColor: c }}
-                  title={c}
-                />
-              ))}
-            </div>
-          )}
+      {/* Brand toggle + what it applies */}
+      <div className="rounded-lg border border-border bg-secondary/30 px-3 py-2.5">
+        <div className="flex items-start gap-3">
+          <Switch id="gen-use-brand" checked={useBrand} onCheckedChange={setUseBrand} className="mt-0.5" />
+          <div className="min-w-0 flex-1">
+            <Label htmlFor="gen-use-brand" className="flex items-center gap-1.5 text-[13px] font-medium">
+              <Palette className="h-3.5 w-3.5 text-muted-foreground" />
+              On-brand ({brand.brandName})
+            </Label>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">
+              {useBrand
+                ? `Applies your saved Brand kit: palette, ${brand.styleKeywords.slice(0, 3).join(" / ") || "style"}, ${brand.tone.toLowerCase()} mood, and your ${brand.logoUrl ? "logo" : "wordmark"} composited ${placementLabel.toLowerCase()}.`
+                : "Neutral look: no palette, logo or brand style applied."}
+            </p>
+            {useBrand && (
+              <div className="mt-1.5 flex items-center gap-1">
+                {brand.palette.slice(0, 6).map((c, i) => (
+                  <span
+                    key={`${c}-${i}`}
+                    className="h-4 w-4 rounded-full border border-border"
+                    style={{ backgroundColor: c }}
+                    title={c}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
+        {assembled && (
+          <div className="mt-2 border-t border-border/60 pt-2">
+            <button
+              type="button"
+              onClick={() => setShowPrompt((s) => !s)}
+              className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
+            >
+              {showPrompt ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+              Prompt sent to the model
+            </button>
+            {showPrompt && (
+              <div className="mt-1.5 space-y-1.5">
+                <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-background p-2 font-mono text-[10.5px] leading-relaxed text-muted-foreground">{assembled.prompt}</pre>
+                <p className="text-[10.5px] text-muted-foreground"><span className="font-medium text-foreground">Avoid:</span> {assembled.negative}</p>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Candidates */}
@@ -235,7 +279,7 @@ export function AssetGeneratePanel({
                 className="group relative overflow-hidden rounded-lg border border-border bg-card transition-colors hover:border-foreground/30 focus:outline-none focus:ring-2 focus:ring-ring"
               >
                 <span className="flex aspect-square items-center justify-center bg-secondary/40">
-                  <img src={c.dataUrl} alt="Generated candidate" className="h-full w-full object-cover" />
+                  <img src={c.dataUrl} alt="Generated candidate" className="max-h-full max-w-full object-contain" />
                 </span>
                 <span className="absolute inset-0 hidden place-items-center bg-foreground/10 group-hover:grid">
                   <span className="inline-flex items-center gap-1 rounded-full bg-background px-2.5 py-1 text-[11px] font-medium text-foreground shadow">
@@ -252,7 +296,7 @@ export function AssetGeneratePanel({
           <p className="text-[13px] font-medium text-foreground">Generate on-brand visuals</p>
           <p className="mt-0.5 max-w-sm text-[11.5px] text-muted-foreground">
             Describe a scene and we'll compose candidates from your brand kit, sized to the exact
-            channel spec. Text stays in the message — these are clean brand backgrounds.
+            channel spec. Text stays in the message; these are clean brand visuals.
           </p>
         </div>
       )}
