@@ -247,7 +247,7 @@ export function UploadAssetDialog({
           {overQuota && (
             <p className="flex items-start gap-1.5 text-[11.5px] text-destructive">
               <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              This upload would exceed your {formatBytes(usage.quotaBytes)} storage. Delete unused assets first.
+              This upload would exceed your {formatBytes(usage.quotaBytes)} storage: {formatBytes(Math.max(0, usage.quotaBytes - (usage.usedBytes - totalBytes)))} left. Delete unused assets first.
             </p>
           )}
         </div>

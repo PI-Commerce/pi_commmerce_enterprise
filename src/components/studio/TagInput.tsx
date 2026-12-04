@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Plus, Tag as TagIcon, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ASSET_POLICY } from "@/lib/studio-assets";
 
 /**
  * Tag entry with a dropdown of tags that already exist in the library.
@@ -26,7 +27,8 @@ export function TagInput({
   const [active, setActive] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, "-");
+  /** Lowercase, hyphenated, max 32 characters (ASSET_POLICY.maxTagLength). */
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, "-").slice(0, ASSET_POLICY.maxTagLength);
   const q = norm(draft);
 
   const options = useMemo(() => {

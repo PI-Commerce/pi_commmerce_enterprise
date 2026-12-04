@@ -289,7 +289,7 @@ function AssetCard({ a, onTag, onCopyLink, onExtend, onDelete }: {
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-48">
               <DropdownMenuItem onSelect={onCopyLink}><Link2 className="mr-2 h-3.5 w-3.5" /> Copy public link</DropdownMenuItem>
-              <DropdownMenuItem onSelect={onExtend}><CalendarPlus className="mr-2 h-3.5 w-3.5" /> {expired ? "Renew for 12 months" : "Extend to 12 months"}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={onExtend}><CalendarPlus className="mr-2 h-3.5 w-3.5" /> Extend to 12 months</DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={onDelete} className="text-destructive focus:text-destructive"><Trash2 className="mr-2 h-3.5 w-3.5" /> Delete</DropdownMenuItem>
             </DropdownMenuContent>
