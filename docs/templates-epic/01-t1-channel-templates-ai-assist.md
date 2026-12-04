@@ -53,7 +53,7 @@ R-6: Models and calls: inline assist uses Claude Haiku 5.5 (`claude-haiku-5-5`, 
 
 Media (common model):
 R-7: Every media slot in a builder offers four ways in: Choose from Assets, Upload, Generate with AI (images), Use a URL. All four follow the same slot rules.
-R-8: Hard block at pick time: an asset that breaks the slot's format, size or max-edge rule, or is past its valid-until date, is shown disabled with the exact reason (for example "4.3 MB is over the 2 MB limit for RCS card image (JIO)"). Aspect ratio and resolution issues are warnings and remain pickable.
+R-8: Hard block at pick time: the picker cards show only name, size and dimensions. An asset that breaks the slot's format, size or max-edge rule, or is past its valid-until date, is greyed out and not pickable, with a short label (Expired, Too large, Wrong format) and the exact reason on hover (for example "4.3 MB is over the 2 MB limit for RCS card image (JIO)"). Aspect ratio and resolution advice is not shown in the picker; it appears in the spec checklist once the asset is added (R-10), as a warning, and never blocks.
 R-9: Uploads from a builder are validated against the slot first, then saved to Assets (T2) with this section as their origin. Generation from a builder only offers presets sized for the slot.
 R-10: Once attached, the field shows a spec checklist (format, size against the cap, dimensions and ratio against the recommendation, longest edge) and the public URL that the channel will fetch, with copy.
 R-11: A pasted URL must be HTTPS and end in an allowed extension; the preview actually loads it and reports "Loads and renders" or the failure reason. Size for URL media is checked by the channel at fetch time and the field says so.
@@ -91,13 +91,13 @@ Then a warning asks me to put amounts, percentages and dates in variables
 AC-6 (verifies R-7, R-8, negative): Incompatible media is blocked at pick
 Given an image of 4.3 MB in Assets
 When I open Choose from Assets for an RCS card image on a JIO agent
-Then that image is shown disabled with "4.3 MB is over the 2 MB limit for RCS card image (JIO)"
+Then that image is greyed out and labelled "Too large", with "4.3 MB is over the 2 MB limit for RCS card image (JIO)" on hover
 And the same image is pickable for a WhatsApp image header
 
 AC-7 (verifies R-8, negative): Expired media is blocked
 Given an asset whose valid-until date has passed
 When I open Choose from Assets in any builder
-Then it is disabled with "Expired <date>. Renew it in Templates -> Assets to use it."
+Then it is greyed out and labelled "Expired", with "Expired <date>. Renew it in Templates -> Assets to use it." on hover
 
 AC-8 (verifies R-9): Builder upload lands in Assets
 Given I upload a valid file from a builder's media field

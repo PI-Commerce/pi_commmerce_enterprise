@@ -50,7 +50,7 @@ R-1: The template pickers in the Journeys WhatsApp, RCS and SMS nodes and in Bro
 R-2: Analytics resolves template names, button branches and SMS segments from the same source, so new templates report correctly.
 
 Media:
-R-3: The Journeys WhatsApp node media step keeps its per-lead URL variable and constant modes and adds "Use template's media" (the header media saved on the template) and "Choose from Assets" (the library picker with the WhatsApp header rules: incompatible and expired assets blocked with the reason). Uploads and generations from there are saved to Assets.
+R-3: The Journeys WhatsApp node media step keeps its per-lead URL variable and constant modes and adds "Use template's media" (the header media saved on the template) and "Choose from Assets" (the library picker with the WhatsApp header rules: incompatible and expired assets greyed out with a short label). Uploads and generations from there are saved to Assets.
 R-4: Per-lead media URLs must be public HTTPS links on the merchant's own domain ending in an extension the header accepts; leads with an empty value receive the template's header media. At journey launch, a pre-flight check fetches constant media URLs and flags type or size problems.
 R-5: Broadcasts shows a required "Header media" field for WhatsApp templates with an image, video or document header, using the same media field as the builders and defaulting to the template's media; a `media_url` column in the audience file overrides it per recipient. Send is disabled while it is missing.
 R-6: WhatsApp Flows media nodes (image, video, document) keep the URL input and add "Choose from Assets" with the same rules; the node preview shows the picked media.

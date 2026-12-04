@@ -27,10 +27,11 @@ const KIND_ICON: Record<StudioAssetKind, React.ComponentType<{ className?: strin
 
 /**
  * Pick media for a channel slot from the shared library (or upload / generate
- * it in place). Every asset of the slot's kind is listed so merchants learn the
- * rules: ones that break the slot's format or size limit, or are past their
- * valid-until date, are shown disabled with the exact reason (the hard block);
- * aspect or resolution issues are warnings and stay pickable.
+ * it in place). Cards stay minimal (name, size, dimensions). Assets that break
+ * the slot's format or size limit, or are past their valid-until date, are
+ * greyed out with a short label (Expired, Too large, Wrong format) and the exact
+ * reason on hover: the hard block. Aspect and resolution advice is not shown
+ * here; it appears in the media field's checklist once the asset is added.
  *
  * Uploads and generations from here are saved to the library too (with this
  * surface recorded as their origin), so the same media is reusable everywhere.
@@ -67,7 +68,7 @@ export function AssetPicker({
       const expired = isAssetExpired(a.validUntil);
       const blocked = !check.ok || expired;
       const reason = expired ? `Expired ${a.validUntil}. Renew it in Templates → Assets to use it.` : check.errors[0];
-      return { a, check, blocked, reason };
+      return { a, blocked, reason, label: blockLabel(expired, check.errors[0]) };
     });
   }, [all, wantKinds, q, slot]);
 
@@ -91,7 +92,7 @@ export function AssetPicker({
               {mode === "generate"
                 ? "Describe a scene: we compose an on-brand image at the right size for this channel and save it to your library."
                 : slot
-                  ? `${slot.exts.map((e) => e.toUpperCase()).join(", ")}, up to ${formatBytes(slot.maxBytes)}${slot.aspect ? `, ${slot.aspect} recommended` : ""}. Assets that break these rules are shown but can't be picked.`
+                  ? `${slot.exts.map((e) => e.toUpperCase()).join(", ")}, up to ${formatBytes(slot.maxBytes)}${slot.aspect ? `, ${slot.aspect} recommended` : ""}. Assets that can't be used here are greyed out.`
                   : "Choose an asset to attach."}
             </DialogDescription>
           </DialogHeader>
@@ -132,17 +133,17 @@ export function AssetPicker({
                   </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                    {visible.map(({ a, check, blocked, reason }) => {
+                    {visible.map(({ a, blocked, reason, label }) => {
                       const Icon = KIND_ICON[a.kind];
                       return (
                         <button
                           key={a.id}
                           onClick={() => { if (!blocked) finish(a); }}
                           disabled={blocked}
-                          title={blocked ? reason : check.warnings[0]}
+                          title={blocked ? reason : a.name}
                           className={cn(
                             "group flex flex-col overflow-hidden rounded-lg border bg-card text-left transition-colors focus:outline-none focus:ring-2 focus:ring-ring",
-                            blocked ? "cursor-not-allowed border-border opacity-70" : check.warnings.length ? "border-amber-500/40 hover:border-amber-500/70" : "border-border hover:border-foreground/30",
+                            blocked ? "cursor-not-allowed border-border opacity-70" : "border-border hover:border-foreground/30",
                           )}
                         >
                           <span className="relative flex h-24 items-center justify-center bg-secondary/50">
@@ -166,26 +167,18 @@ export function AssetPicker({
                                 <Sparkles className="h-2.5 w-2.5" /> AI
                               </span>
                             )}
+                            {blocked && (
+                              <span className="absolute bottom-1.5 left-1.5 inline-flex items-center gap-0.5 rounded-full border border-destructive/30 bg-background/90 px-1.5 py-0.5 text-[9.5px] font-medium text-destructive">
+                                <Ban className="h-2.5 w-2.5" /> {label}
+                              </span>
+                            )}
                           </span>
                           <span className="min-w-0 px-2 py-1.5">
-                            <span className="block truncate text-[12px] font-medium text-foreground" title={a.name}>{a.name}</span>
+                            <span className="block truncate text-[12px] font-medium text-foreground">{a.name}</span>
                             <span className="block text-[10.5px] text-muted-foreground">
                               {formatBytes(a.sizeBytes)}
                               {a.width && a.height ? ` · ${a.width}×${a.height}` : ""}
                             </span>
-                            {blocked ? (
-                              <span className="mt-1 flex items-start gap-1 text-[10px] leading-snug text-destructive">
-                                <Ban className="mt-px h-2.5 w-2.5 shrink-0" /> {reason}
-                              </span>
-                            ) : check.warnings.length > 0 ? (
-                              <span className="mt-1 flex items-start gap-1 text-[10px] leading-snug text-amber-700 dark:text-amber-300">
-                                <AlertTriangle className="mt-px h-2.5 w-2.5 shrink-0" /> {check.warnings[0]}
-                              </span>
-                            ) : slot ? (
-                              <span className="mt-1 flex items-center gap-1 text-[10px] text-success">
-                                <Check className="h-2.5 w-2.5" /> Fits {slot.label}
-                              </span>
-                            ) : null}
                           </span>
                         </button>
                       );
@@ -208,6 +201,16 @@ export function AssetPicker({
       />
     </>
   );
+}
+
+/** Short label for why an asset can't be picked (full reason is on hover). */
+function blockLabel(expired: boolean, error?: string): string {
+  if (expired) return "Expired";
+  if (!error) return "Not supported";
+  if (/limit|maximum/.test(error)) return "Too large";
+  if (/accepts/.test(error)) return "Wrong format";
+  if (/needs/.test(error)) return "Wrong type";
+  return "Not supported";
 }
 
 function ModeButton({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {

@@ -50,7 +50,7 @@ R-5: Every asset gets a permanent, unguessable public HTTPS URL on our own domai
 Validity (expiry):
 R-6: Valid-until is a date picker bounded to tomorrow and today plus 24 months, with presets 30 days, 90 days, 6 months, 12 months. New uploads and generations default to 12 months.
 R-7: Owners are warned 14 days and 3 days before expiry; the asset shows "Expires in N days" inside 14 days.
-R-8: After expiry the asset cannot be attached to new templates or sends (blocked in every picker with the reason), its public URL keeps serving for 30 days so sent messages are unaffected, then it is archived. Renew restores it.
+R-8: After expiry the asset cannot be attached to new templates or sends (greyed out and labelled "Expired" in every picker, with the renewal hint on hover), its public URL keeps serving for 30 days so sent messages are unaffected, then it is archived. Renew restores it.
 R-9: Provider media clocks (Meta media id 30 days, Google RCS cache 60 days) are internal and refreshed automatically; they are never shown as expiry.
 
 Storage:
