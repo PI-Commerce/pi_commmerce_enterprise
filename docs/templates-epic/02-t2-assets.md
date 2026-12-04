@@ -69,10 +69,10 @@ R-13: Upload is channel-agnostic: accepts JPG, JPEG, PNG, GIF up to 5 MB; MP4, M
 Generate (AI images):
 R-14: Entry points: Generate on Assets opens "Generate images". The same panel is the "Generate with AI" source in every builder media field, with formats narrowed to that slot (T1.1 WhatsApp: 1.91:1 and 1:1; T1.2 RCS: the card shape's preset). Images only.
 R-15: Inputs, in this order: Channel format first (WhatsApp image header 1.91:1 1200 x 628, Square 1:1 1080 x 1080, RCS card 2:1 1440 x 720, RCS card 3:1 1440 x 480, RCS card 3:4 768 x 1024), with a hint naming its spec and the channels it fits; then "Describe the image", with starter suggestions; Cmd or Ctrl + Enter runs it.
-R-16: On-brand is on by default, names the brand and summarises what it applies (palette swatches, style, mood, logo corner); off gives a neutral look. "Prompt sent to the model" expands to the exact prompt and the Avoid list (T3 defines how both are built). Images are text-free: offer copy stays in the message.
+R-16: On-brand is on by default, names the brand and summarises what it applies (palette swatches, style, mood, logo corner); off gives a neutral look. The assembled prompt is not shown here: it is internal, read-only, and built from the description, the format, the saved kit and fixed guardrails (T3 defines how; the Brand kit Prompt reference shows it). Images are text-free: offer copy stays in the message.
 R-17: Generate returns 4 candidates at the format's exact pixel size, with placeholders while it runs; Regenerate replaces them. If inputs change and it is run again, a late result from the earlier run is discarded.
 R-18: Each candidate is cropped to the format's size and compressed to fit the size limit of every channel the format is for (RCS formats under 2 MB, WhatsApp under 5 MB), so it fits its channels as soon as it is saved.
-R-19: Use on a candidate saves only that image to the library as an AI asset: named from the description and format, with the AI badge, the prompt and On-brand state recorded, the dialog's tags (default "ai-generated") and valid-until (default 12 months), a public URL, and its origin (Assets, or the builder's surface). On Assets the dialog stays open so several can be added, with a confirmation for each; in a builder the image is also attached to the slot.
+R-19: Use on a candidate saves only that image to the library as an AI asset: named from the description and format, with the AI badge, the description, the exact prompt sent and the On-brand state stored with it (for audit and support, not shown to the merchant), the dialog's tags (default "ai-generated") and valid-until (default 12 months), a public URL, and its origin (Assets, or the builder's surface). On Assets the dialog stays open so several can be added, with a confirmation for each; in a builder the image is also attached to the slot.
 R-20: Limits: 100 generations per tenant per month (each Generate or Regenerate is one, returning 4 candidates). At the limit Generate is disabled with the date it resets. A failed generation shows an error with Try again and does not count. A pick that would exceed storage is refused with a message to free space; at 100% storage Generate is disabled (R-10).
 
 Origin and performance:
@@ -132,8 +132,8 @@ And cancelling keeps the asset
 AC-11 (verifies R-15, R-16): Format first, brand visible
 Given I click Generate on Assets
 Then Channel format is the first field and Describe the image the second
-And On-brand is on, names my brand and shows my palette
-And Prompt sent to the model shows the prompt with the format's size, and the Avoid list
+And On-brand is on, names my brand, shows my palette and says in plain words what it applies
+And the prompt sent to the model is not shown
 
 AC-12 (verifies R-17, R-18, R-19): Only the picked image is saved
 Given I choose "RCS card 3:1", describe "Bold flash-sale background" and click Generate
@@ -171,5 +171,4 @@ Rules:
 - [Attach: asset card with channel chips, public link and expiry badge]
 - [Attach: Upload dialog with rejected file, channel fit and tag dropdown]
 - [Attach: Generate images dialog with Channel format, description, On-brand and 4 candidates]
-- [Attach: Generate images with Prompt sent to the model expanded]
 ````

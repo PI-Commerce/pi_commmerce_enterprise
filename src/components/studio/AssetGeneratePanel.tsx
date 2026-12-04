@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Sparkles, Wand2, Check, RefreshCw, Palette, ChevronDown, ChevronRight } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Sparkles, Wand2, Check, RefreshCw, Palette } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
@@ -10,7 +10,7 @@ import {
 import { toast } from "sonner";
 import { useBrandKit, LOGO_PLACEMENTS } from "@/lib/studio-brand";
 import {
-  generateCandidates, estimateImageBytes, buildImagePrompt,
+  generateCandidates, estimateImageBytes,
   type GenFormat, type GenCandidate,
 } from "@/lib/studio-generate";
 import {
@@ -34,10 +34,10 @@ const CHANNEL_LABEL = { whatsapp: "WhatsApp", rcs: "RCS" } as const;
  * so both entry points produce identical, on-brand, channel-spec-correct images
  * from one code path.
  *
- * Governance is visible in the UI: the **On-brand** toggle applies the saved
- * Brand kit (palette, style, tone, logo safe zone, avoid list), the **format**
- * carries the channel spec, and "Prompt sent to the model" shows the exact
- * prompt. Images are text-free by design (offer copy lives in the message).
+ * The **On-brand** toggle applies the saved Brand kit (palette, style, tone, logo
+ * safe zone, avoid list) and says so in plain words; the **format** carries the
+ * channel spec. The assembled prompt is not shown here (it is internal; the Brand
+ * kit page has the Prompt reference). Images are text-free by design.
  *
  * On pick, the candidate is saved to the shared library with a public URL,
  * provenance (prompt, origin surface), the default valid-until date and an
@@ -70,7 +70,6 @@ export function AssetGeneratePanel({
   const [formatId, setFormatId] = useState(defaultFormatId ?? formats[0]?.id ?? "");
   const [loading, setLoading] = useState(false);
   const [candidates, setCandidates] = useState<GenCandidate[]>([]);
-  const [showPrompt, setShowPrompt] = useState(false);
   const reqId = useRef(0);
 
   const format = formats.find((f) => f.id === formatId) ?? formats[0];
@@ -81,11 +80,6 @@ export function AssetGeneratePanel({
       setFormatId(defaultFormatId ?? formats[0]?.id ?? "");
     }
   }, [formats, formatId, defaultFormatId]);
-
-  const assembled = useMemo(
-    () => (format ? buildImagePrompt({ prompt, brand, useBrand, format }) : null),
-    [prompt, brand, useBrand, format],
-  );
 
   const run = async () => {
     const p = prompt.trim();
@@ -226,24 +220,6 @@ export function AssetGeneratePanel({
             )}
           </div>
         </div>
-        {assembled && (
-          <div className="mt-2 border-t border-border/60 pt-2">
-            <button
-              type="button"
-              onClick={() => setShowPrompt((s) => !s)}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-muted-foreground hover:text-foreground"
-            >
-              {showPrompt ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-              Prompt sent to the model
-            </button>
-            {showPrompt && (
-              <div className="mt-1.5 space-y-1.5">
-                <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-background p-2 font-mono text-[10.5px] leading-relaxed text-muted-foreground">{assembled.prompt}</pre>
-                <p className="text-[10.5px] text-muted-foreground"><span className="font-medium text-foreground">Avoid:</span> {assembled.negative}</p>
-              </div>
-            )}
-          </div>
-        )}
       </div>
 
       <div className="flex justify-end">
