@@ -18,9 +18,9 @@ As a merchant, I want one media library where every image, video and document ha
 Today there is no shared media library. Media is uploaded inside each template and cannot be reused; it has no public link of its own, no validity date, no tags and no view of which channels it works on. Media used in Journeys, Broadcasts or WhatsApp Flows is entered as a URL and kept nowhere.
 
 Assets is a new section of Templates: the single library behind every media slot in the product. Industry research shaped the policy:
-- No engagement platform publishes a standard expiry; the recurring retention figure is 12 to 13 months (Twilio media, Airship library, Kameleoon). Default 12 months, max 24.
-- Engagement platforms keep URLs alive after deletion so live sends never break (Braze, Iterable). We keep a 30-day grace.
-- Storage: leading platforms advertise unlimited storage; 10 GB per tenant holds about 10,000 to 30,000 optimised message images and works as an abuse guard. Warn at 80% and 95%, block uploads at 100%, never block sends.
+- No engagement platform publishes a standard expiry for library media; the retention figure that recurs is 12 to 13 months (Airship library, Kameleoon, Twilio message media). Default 12 months, max 24.
+- Braze and Iterable keep a deleted asset's URL serving so live messages do not break. We keep a 30-day grace.
+- Storage: Braze and HubSpot publish no total storage limit. 10 GB per tenant holds about 10,000 to 30,000 optimised message images (0.3 to 1 MB each) and works as an abuse guard. Warn at 80% and 95%, block uploads and generations at 100%, never block sends.
 - Tags: free-form with autocomplete from existing tags is the common pattern.
 
 > Why: one library with channel-aware rules is what makes media reusable across WhatsApp and RCS without rejections.
@@ -29,7 +29,7 @@ Assets is a new section of Templates: the single library behind every media slot
 
 In:
 - Library surface: stats, search and filters, grid cards, actions.
-- Storage and CDN hosting with a public URL per asset; validity policy and renew; storage quota; tag dropdown; channel compatibility; upload caps; AI generation entry; origin surface; delete with confirmation.
+- Storage and CDN hosting with a public URL per asset; validity policy and extend; storage quota; tag dropdown; channel compatibility; upload caps; AI generation entry; origin surface; delete with confirmation.
 
 Out:
 - Media upload / get APIs returning a media id (Phase 2).
@@ -42,20 +42,20 @@ Library and cards:
 R-1: Stats strip: All assets, Images, Videos, Documents (active assets) and Storage (used of quota with a bar).
 R-2: Filters that combine: search (name, tag, owner), Type, Tag (existing tags with counts), Owner and Fits (Any, WhatsApp, RCS). Clear filters is one click; empty states distinguish "no assets yet" from "no assets match your filters".
 R-3: Each card shows a real thumbnail (or kind icon), kind badge, AI badge when generated, an "Expires in N days" badge inside 14 days, size, dimensions, duration, channel fit chips (WhatsApp, RCS) with the reason on hover when it does not fit, tags (click to filter), the public URL (click to copy), valid-until, owner, created date and, when added outside Assets, "via <surface>".
-R-4: Card actions: Copy public link, Extend / Renew for 12 months, Delete. Delete asks for confirmation and explains the link keeps serving for 30 days.
+R-4: Card actions: Copy public link, Extend to 12 months, Delete. Delete asks for confirmation and explains the link keeps serving for 30 days.
 
 Public URL:
-R-5: Every asset gets a permanent, unguessable public HTTPS URL on our own domain, keyed by asset id (for example `https://cdn.picomm.in/media/<asset_id>/<file-name>`). It is never a signed or expiring URL (Meta, RCS and scheduled sends must fetch it without auth). Replacing a file creates a new version and URL. Templates store this URL as their media and as the default for the media URL variable.
+R-5: Every asset gets a permanent, unguessable public HTTPS URL on our own domain, keyed by asset id (for example `https://cdn.picomm.in/media/<asset_id>/<file-name>`). It is never a signed or expiring URL (Meta, RCS and scheduled sends must fetch it without auth). A file is never replaced in place: a changed creative is uploaded as a new asset with a new URL. Templates store this URL as their media and as the default for the media URL variable.
 
 Validity (expiry):
 R-6: Valid-until is a date picker bounded to tomorrow and today plus 24 months, with presets 30 days, 90 days, 6 months, 12 months. New uploads and generations default to 12 months.
-R-7: Owners are warned 14 days and 3 days before expiry; the card shows an "Expires in N days" badge inside 14 days; Extend (card menu) sets a new valid-until date, up to the 24-month maximum.
+R-7: Owners are warned 14 days and 3 days before expiry; the card shows an "Expires in N days" badge inside 14 days; Extend to 12 months (card menu) sets valid-until to 12 months from today.
 R-8: On its valid-until date the asset leaves the library: it no longer appears in Assets or in any picker. Its public URL keeps serving for 30 days so templates and sends already using it do not break, then the file is deleted. Templates that use an expired asset show a warning to replace it (T1). To use the creative again, the merchant uploads it again.
-R-9: Provider media clocks (Meta media id 30 days, Google RCS cache 60 days) are internal and refreshed automatically; they are never shown as expiry.
+R-9: Provider-side media clocks (for example Meta's 30-day media id) are internal and refreshed automatically; they are never shown as expiry.
 
 Storage:
-R-10: Quota 10 GB per paid tenant (trial 1 GB, enterprise 50 to 100 GB by plan). Warning at 80% and again at 95%. At 100% new uploads and generations are blocked with a message to free space; sends are never blocked.
-R-11: An upload that would exceed the quota is refused before it starts, with the remaining space.
+R-10: Quota 10 GB per tenant by default (plan tiers set with billing). Assets shows a warning banner at 80% and again at 95%. At 100% new uploads and generations are blocked with a message to free space; sends are never blocked.
+R-11: An upload that would exceed the quota is refused before it starts, showing the space left.
 
 Tags:
 R-12: Tag input shows a dropdown of existing tags with usage counts, filtered as you type; Enter or click picks; a new value shows "Create tag <x>". Tags are lowercased and hyphenated; max 10 tags per asset, 32 characters each.
@@ -89,7 +89,7 @@ And dates beyond 24 months cannot be chosen
 
 AC-5 (verifies R-7, R-8): Expiring and expired assets
 Given an asset that expires in 4 days
-Then its card shows "Expires in 4 days" and Extend in the card menu sets a new valid-until date
+Then its card shows "Expires in 4 days" and Extend to 12 months in the card menu sets valid-until to 12 months from today
 And once its valid-until date has passed, it is no longer in the Assets grid or in any media picker
 And a template already using it shows a warning that its link works only until <date + 30 days>
 
@@ -123,12 +123,12 @@ Rules:
 
 ## Dependencies and assumptions
 
-- T1 (pick-time checks use the same specs), T3 (On-brand generation), T5 (other surfaces write here).
-- Quota tiers by plan are confirmed by billing; 10 GB is the paid default.
+- T1 (the media field checklist uses the same specs), T3 (On-brand generation), T5 (other surfaces write here).
+- Quota tiers by plan are set with billing; 10 GB is the default.
 
 ## Design and references
 
 - [Attach: Assets with stats and Storage]
-- [Attach: asset card with channel chips, public link and status]
+- [Attach: asset card with channel chips, public link and expiry badge]
 - [Attach: Upload dialog with rejected file, channel fit and tag dropdown]
 ````
