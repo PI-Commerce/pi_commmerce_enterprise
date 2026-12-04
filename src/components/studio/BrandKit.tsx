@@ -21,11 +21,9 @@ import {
 import { buildCandidateSvg, GEN_FORMATS, PALETTE_ROLES } from "@/lib/studio-generate";
 import { logStudioEvent } from "@/lib/studio-audit";
 
-/** Preview scenes so the live tiles show how the kit reads across channel formats. */
+/** One sample image (WhatsApp header) that shows the palette and the logo placement. */
 const PREVIEW_SCENES = [
   { prompt: "Festive Diwali sale", formatId: "wa_header" },
-  { prompt: "Welcome new customers", formatId: "square" },
-  { prompt: "Flash sale 50% off", formatId: "rcs_2_1" },
 ];
 
 /**
@@ -211,7 +209,7 @@ export function BrandKit() {
         {/* ============================== Right rail ============================== */}
         <div className="space-y-4">
           {/* Live preview */}
-          <Section icon={ImageIcon} title="Live preview" hint="On-brand output with this kit, at real channel sizes. Updates as you edit.">
+          <Section icon={ImageIcon} title="Preview" hint="A sample image with your palette and your logo in its corner, at its size. Updates as you edit.">
             <div className="space-y-2.5">
               {PREVIEW_SCENES.map((p, i) => {
                 const f = GEN_FORMATS.find((x) => x.id === p.formatId)!;
@@ -222,7 +220,7 @@ export function BrandKit() {
                 return (
                   <div key={p.prompt} className="overflow-hidden rounded-lg border border-border bg-card">
                     <img src={url} alt={p.prompt} className="w-full object-cover" />
-                    <p className="px-2.5 py-1.5 text-[10.5px] text-muted-foreground">“{p.prompt}” · {f.label} · {f.width}×{f.height}</p>
+                    <p className="px-2.5 py-1.5 text-[10.5px] text-muted-foreground">Sample · {f.label} · {f.width}×{f.height}</p>
                   </div>
                 );
               })}

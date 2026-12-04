@@ -33,7 +33,7 @@ Research shaped the rules:
 In:
 - Brand kit editor: brand name and wordmark, logo (file, placement, size), palette with roles, tone of voice.
 - How the kit is used: the image system prompt, image pipeline and image model; the copy system prompt and how tone feeds it.
-- Governance explainer (plain words) and live preview on the page.
+- Governance explainer (plain words) and one preview image on the page.
 - One model adapter for images, and the post-generation checks.
 
 Out:
@@ -51,7 +51,7 @@ R-3: Palette: up to 6 colours, most important first; hex validated (invalid hex 
 R-4: Brand voice: tone of voice, one of Warm, concise, upbeat; Professional and trustworthy; Playful and bold; Premium and minimal; Urgent and direct.
 R-5: Unsaved changes are flagged. Save kit and Discard changes are enabled only when there are changes; Discard changes returns the editor to the last saved kit. Only a saved kit is used by generation and AI copy, read at the time of each call.
 R-6: The page explains in plain words what On-brand does (palette, logo, tone used for copy only, platform rules) without showing a prompt or model name.
-R-7: Live preview: three sample images at real channel sizes (WhatsApp header, Square, RCS 2:1), drawn by our renderer from the palette with the logo composited; no model call. They redraw as palette, logo, placement and size change, before saving.
+R-7: Preview: one sample image at WhatsApp header size (1200 x 628), drawn by our renderer from the palette with the logo (or wordmark) composited in the chosen corner at the chosen size; no model call. It redraws as palette, logo, placement and size change, before saving.
 
 How each field is used:
 
@@ -143,7 +143,7 @@ Then the editor shows the last saved kit and both buttons are disabled
 
 AC-4 (verifies R-7, R-8, R-11): Logo placement
 Given I save placement Top right, size 20%
-Then the live preview shows the logo top right at that size
+Then the preview shows the logo top right at that size
 And an image generated with On-brand on has the logo top right
 And its stored prompt says to keep the top-right corner plain (about 28% of the short side)
 
@@ -207,5 +207,5 @@ Rules:
 ## Design and references
 
 - [Attach: Brand kit editor with identity, logo placement, palette roles and Brand voice]
-- [Attach: How the Brand kit governs generation and the live preview]
+- [Attach: Preview image and How the Brand kit governs generation]
 ````
