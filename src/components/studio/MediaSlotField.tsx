@@ -8,7 +8,9 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { AssetPicker } from "@/components/studio/AssetPicker";
 import { UploadAssetDialog } from "@/components/studio/UploadAssetDialog";
-import { formatBytes, type StudioAsset, type AssetSurface } from "@/lib/studio-assets";
+import {
+  formatBytes, useStudioAssets, isAssetExpired, graceEndsLabel, type StudioAsset, type AssetSurface,
+} from "@/lib/studio-assets";
 import {
   checkAssetForSlot, checkMediaUrlForSlot, extOf, simplifyAspect, type MediaSlotSpec,
 } from "@/lib/media-specs";
@@ -75,6 +77,10 @@ export function MediaSlotField({
   const [urlDraft, setUrlDraft] = useState("");
   const [probe, setProbe] = useState<UrlProbe>({ state: "idle" });
   const genFormats = useMemo(() => genFormatsForSlot(slot), [slot]);
+  // A template can keep pointing at an asset that has since expired: flag it.
+  const library = useStudioAssets();
+  const libAsset = value?.assetId ? library.find((a) => a.id === value.assetId) : undefined;
+  const expiredAsset = libAsset && isAssetExpired(libAsset.validUntil) ? libAsset : undefined;
 
   // If the slot changes kind under an existing value, drop it.
   useEffect(() => {
@@ -236,6 +242,19 @@ export function MediaSlotField({
                 </li>
               ))}
             </ul>
+          )}
+          {expiredAsset && (
+            <p className="mt-1.5 flex items-start gap-1.5 rounded-md bg-amber-500/10 px-2 py-1.5 text-[10.5px] leading-snug text-amber-800 dark:text-amber-200">
+              <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
+              This asset expired on {expiredAsset.validUntil} and was removed from Assets. Its link keeps working until {graceEndsLabel(expiredAsset.validUntil)}; replace it before then.
+            </p>
+          )}
+          {checks && checks.errors.length > 0 && (
+            <p className="mt-1.5 text-[10.5px] leading-snug text-destructive">
+              {slot.channel === "whatsapp"
+                ? "Meta would reject this file, so the template can't be submitted with it. Replace it, or save as a draft for now."
+                : "The provider would reject this file, so the template can't be submitted with it. Replace it to submit."}
+            </p>
           )}
         </div>
       )}

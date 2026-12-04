@@ -21,6 +21,7 @@ import { toast } from "sonner";
 import {
   useStudioAssets, filterStudioAssets, formatBytes, removeStudioAsset, upsertStudioAsset,
   isAssetExpired, isAssetExpiringSoon, daysUntil, daysFromToday, tagCounts, storageUsage, assetSrc,
+  activeAssets, recentlyExpiredAssets, graceEndsLabel,
   ASSET_KIND_META, ASSET_KINDS, ASSET_POLICY, ASSET_SURFACE_LABEL,
   type StudioAsset, type StudioAssetKind,
 } from "@/lib/studio-assets";
@@ -35,7 +36,7 @@ const KIND_ICON: Record<StudioAssetKind, React.ComponentType<{ className?: strin
   document: FileText,
 };
 
-type StatusFilter = "all" | "active" | "expiring" | "expired";
+type StatusFilter = "active" | "expiring" | "expired";
 type FitFilter = "all" | SpecChannel;
 
 /**
@@ -44,8 +45,9 @@ type FitFilter = "all" | SpecChannel;
  * - Channel-agnostic: anything any channel can send is accepted; each card shows
  *   which channels it fits (and why not), computed from the channel specs.
  * - Every asset has a permanent public link (Copy link) that templates and sends
- *   use, plus a valid-until date (default 12 months, max 24). Expired assets
- *   can't be attached to new templates; "Extend" renews them.
+ *   use, plus a valid-until date (default 12 months, max 24). On expiry an
+ *   asset leaves the library and every picker; for 30 days it is listed under
+ *   "Recently expired" (renewable) and its link keeps working, then it's deleted.
  * - Storage is metered against the tenant quota (10 GB), warning at 80%.
  * - Media uploaded or generated anywhere (builders, Journeys, Broadcasts,
  *   WhatsApp Flows) lands here too, labelled with where it came from.
@@ -56,14 +58,17 @@ export function StudioAssets() {
   const [kind, setKind] = useState<StudioAssetKind | "all">("all");
   const [tag, setTag] = useState<string>("all");
   const [owner, setOwner] = useState<string>("all");
-  const [status, setStatus] = useState<StatusFilter>("all");
+  const [status, setStatus] = useState<StatusFilter>("active");
   const [fit, setFit] = useState<FitFilter>("all");
   const [uploadOpen, setUploadOpen] = useState(false);
   const [generateOpen, setGenerateOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<StudioAsset | null>(null);
 
-  const tags = useMemo(() => tagCounts(all), [all]);
-  const owners = useMemo(() => [...new Set(all.map((a) => a.createdBy))].sort(), [all]);
+  // Expired assets leave the library; they're only listed under "Recently expired" during the grace period.
+  const live = useMemo(() => activeAssets(all), [all]);
+  const recent = useMemo(() => recentlyExpiredAssets(all), [all]);
+  const tags = useMemo(() => tagCounts(live), [live]);
+  const owners = useMemo(() => [...new Set(live.map((a) => a.createdBy))].sort(), [live]);
 
   const copyLink = (a: StudioAsset) => {
     navigator.clipboard?.writeText(a.url).then(
@@ -86,34 +91,31 @@ export function StudioAssets() {
   };
 
   const filtered = useMemo(() => {
-    const base = filterStudioAssets(all, {
+    const base = filterStudioAssets(status === "expired" ? recent : live, {
       kind, q,
       tag: tag === "all" ? undefined : tag,
       createdBy: owner === "all" ? undefined : owner,
     });
     return base.filter((a) => {
-      if (status === "expired" && !isAssetExpired(a.validUntil)) return false;
       if (status === "expiring" && !isAssetExpiringSoon(a.validUntil)) return false;
-      if (status === "active" && (isAssetExpired(a.validUntil) || isAssetExpiringSoon(a.validUntil))) return false;
       if (fit !== "all" && !assetChannelFit(a).some((f) => f.channel === fit && f.ok)) return false;
       return true;
     });
-  }, [all, kind, q, tag, owner, status, fit]);
+  }, [live, recent, kind, q, tag, owner, status, fit]);
 
   const stats = useMemo(() => {
     const byKind: Record<StudioAssetKind, number> = { image: 0, video: 0, document: 0 };
-    let expired = 0; let expiring = 0;
-    for (const a of all) {
+    let expiring = 0;
+    for (const a of live) {
       byKind[a.kind]++;
-      if (isAssetExpired(a.validUntil)) expired++;
-      else if (isAssetExpiringSoon(a.validUntil)) expiring++;
+      if (isAssetExpiringSoon(a.validUntil)) expiring++;
     }
-    return { total: all.length, byKind, expired, expiring };
-  }, [all]);
+    return { total: live.length, byKind, expired: recent.length, expiring };
+  }, [live, recent]);
   const usage = storageUsage(all);
 
-  const filtersActive = q || kind !== "all" || tag !== "all" || owner !== "all" || status !== "all" || fit !== "all";
-  const clearFilters = () => { setQ(""); setKind("all"); setTag("all"); setOwner("all"); setStatus("all"); setFit("all"); };
+  const filtersActive = q || kind !== "all" || tag !== "all" || owner !== "all" || status !== "active" || fit !== "all";
+  const clearFilters = () => { setQ(""); setKind("all"); setTag("all"); setOwner("all"); setStatus("active"); setFit("all"); };
 
   return (
     <div className="flex h-full flex-col px-8 pb-6">
@@ -125,17 +127,17 @@ export function StudioAssets() {
         <StatCard icon={FileText} label="Documents" value={String(stats.byKind.document)} tint="text-amber-500" />
         <button
           type="button"
-          onClick={() => setStatus(stats.expired ? "expired" : "expiring")}
+          onClick={() => setStatus(stats.expiring ? "expiring" : "expired")}
           className="rounded-xl border border-border bg-card px-3.5 py-3 text-left transition-colors hover:border-foreground/20"
         >
           <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
             <Clock className="h-3.5 w-3.5 text-amber-500" /> Needs attention
           </div>
           <p className="mt-1.5 text-[13px] leading-tight">
-            <span className="text-[20px] font-semibold tabular-nums text-destructive">{stats.expired}</span>
-            <span className="text-muted-foreground"> expired · </span>
             <span className="text-[20px] font-semibold tabular-nums text-amber-600 dark:text-amber-400">{stats.expiring}</span>
-            <span className="text-muted-foreground"> soon</span>
+            <span className="text-muted-foreground"> expire soon · </span>
+            <span className="text-[20px] font-semibold tabular-nums text-muted-foreground">{stats.expired}</span>
+            <span className="text-muted-foreground"> expired</span>
           </p>
         </button>
         <div className="rounded-xl border border-border bg-card px-3.5 py-3">
@@ -175,7 +177,7 @@ export function StudioAssets() {
         <FilterSelect label="Fits" value={fit} onChange={(v) => setFit(v as FitFilter)}
           options={[{ value: "all", label: "Any channel" }, { value: "whatsapp", label: "WhatsApp" }, { value: "rcs", label: "RCS" }]} />
         <FilterSelect label="Status" value={status} onChange={(v) => setStatus(v as StatusFilter)}
-          options={[{ value: "all", label: "Any status" }, { value: "active", label: "Active" }, { value: "expiring", label: "Expiring soon" }, { value: "expired", label: "Expired" }]} />
+          options={[{ value: "active", label: "All active" }, { value: "expiring", label: "Expiring soon" }, { value: "expired", label: `Recently expired (${recent.length})` }]} />
         <div className="ml-auto flex items-center gap-2">
           <Button variant="outline" size="sm" className="h-9 gap-1.5 text-xs" onClick={() => setGenerateOpen(true)} disabled={usage.level === "full"}>
             <Sparkles className="h-4 w-4" /> Generate
@@ -199,7 +201,7 @@ export function StudioAssets() {
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
         {filtered.length === 0 ? (
           <div className="rounded-xl border border-border px-4 py-20 text-center text-[13px] text-muted-foreground">
-            {all.length === 0 ? "No assets yet. Upload or generate your first one." : (
+            {status === "expired" ? "No recently expired assets. Expired assets stay here for 30 days so you can renew them." : live.length === 0 ? "No assets yet. Upload or generate your first one." : (
               <>
                 No assets match your filters.{" "}
                 <button onClick={clearFilters} className="font-medium text-primary hover:underline">Clear filters</button>
@@ -223,7 +225,7 @@ export function StudioAssets() {
       </div>
 
       <p className="flex shrink-0 items-center gap-2 pt-3 text-[11.5px] text-muted-foreground">
-        {filtered.length === 0 ? "No assets" : `${filtered.length} of ${all.length} assets`}
+        {filtered.length === 0 ? "No assets" : status === "expired" ? `${filtered.length} recently expired, renewable for 30 days after expiry` : `${filtered.length} of ${live.length} assets`}
         {" · shared across every channel's templates"}
         {filtersActive && (
           <button onClick={clearFilters} className="inline-flex items-center gap-0.5 text-primary hover:underline">
@@ -382,7 +384,7 @@ function AssetCard({ a, onTag, onCopyLink, onExtend, onDelete }: {
               expired ? "text-destructive" : soon ? "text-amber-600 dark:text-amber-400" : "",
             )}>
               <Clock className="h-3 w-3" />
-              {expired ? `Expired ${a.validUntil} · can't be attached` : `Valid until ${a.validUntil}`}
+              {expired ? `Expired ${a.validUntil} · link works until ${graceEndsLabel(a.validUntil)}` : `Valid until ${a.validUntil}`}
             </span>
           )}
           <span className="truncate">

@@ -5,7 +5,7 @@ import { ChannelTemplates, useChannelTemplateCounts, type TemplateChannelTab } f
 import { StudioAssets } from "@/components/studio/StudioAssets";
 import { BrandKit } from "@/components/studio/BrandKit";
 import { StudioExplore } from "@/components/studio/StudioExplore";
-import { useStudioAssets } from "@/lib/studio-assets";
+import { useStudioAssets, activeAssets } from "@/lib/studio-assets";
 import { EXPLORE_ITEMS } from "@/lib/studio-explore";
 
 type Tab = "channels" | "assets" | "brand" | "explore";
@@ -75,7 +75,7 @@ function TemplatesPage() {
               onChange={setTab}
               tabs={[
                 { id: "channels", label: "Channel Templates", count: counts.whatsapp + counts.sms + counts.rcs },
-                { id: "assets", label: "Assets", count: assets.length },
+                { id: "assets", label: "Assets", count: activeAssets(assets).length },
                 { id: "brand", label: "Brand kit" },
                 { id: "explore", label: "Explore", count: EXPLORE_ITEMS.length },
               ]}

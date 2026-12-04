@@ -53,9 +53,9 @@ R-6: Models and calls: inline assist uses Claude Haiku 5.5 (`claude-haiku-5-5`, 
 
 Media (common model):
 R-7: Every media slot in a builder offers four ways in: Choose from Assets, Upload, Generate with AI (images), Use a URL. All four follow the same slot rules.
-R-8: Hard block at pick time: the picker cards show only name, size and dimensions. An asset that breaks the slot's format, size or max-edge rule, or is past its valid-until date, is greyed out and not pickable, with a short label (Expired, Too large, Wrong format) and the exact reason on hover (for example "4.3 MB is over the 2 MB limit for RCS card image (JIO)"). Aspect ratio and resolution advice is not shown in the picker; it appears in the spec checklist once the asset is added (R-10), as a warning, and never blocks.
-R-9: Uploads from a builder are validated against the slot first, then saved to Assets (T2) with this section as their origin. Generation from a builder only offers presets sized for the slot.
-R-10: Once attached, the field shows a spec checklist (format, size against the cap, dimensions and ratio against the recommendation, longest edge) and the public URL that the channel will fetch, with copy.
+R-8: No block at pick time. The picker lists every active asset of the slot's kind (expired assets are no longer in the library, so they never appear) on minimal cards: thumbnail, name, size, dimensions. Any of them can be picked. Problems are shown only once the asset is added, in the spec checklist (R-10).
+R-9: Uploads from a builder are saved to Assets (T2) with this section as their origin and attached. Only files no channel can send at all are refused (T2); a file that does not fit this slot is still attached and flagged by the checklist. Generation from a builder only offers presets sized for the slot.
+R-10: Once attached, the field shows a spec checklist (format, size against the cap, dimensions and ratio against the recommendation, longest edge) and the public URL that the channel will fetch, with copy. Errors (format, size, longest edge) mean the channel would reject the file: the template cannot be submitted until it is replaced, and the field says so (Save as Draft still works where the builder has it). Warnings (aspect ratio, resolution) never block. If the attached asset has expired, the field says when it expired and until when its link keeps working, so the merchant replaces it.
 R-11: A pasted URL must be HTTPS and end in an allowed extension; the preview actually loads it and reports "Loads and renders" or the failure reason. Size for URL media is checked by the channel at fetch time and the field says so.
 
 Preview (live, inline):
@@ -88,16 +88,18 @@ AC-5 (verifies R-5): Offer facts warning
 Given a version contains a literal amount such as "Rs 500"
 Then a warning asks me to put amounts, percentages and dates in variables
 
-AC-6 (verifies R-7, R-8, negative): Incompatible media is blocked at pick
+AC-6 (verifies R-8, R-10, negative): Oversize media is flagged after adding
 Given an image of 4.3 MB in Assets
-When I open Choose from Assets for an RCS card image on a JIO agent
-Then that image is greyed out and labelled "Too large", with "4.3 MB is over the 2 MB limit for RCS card image (JIO)" on hover
-And the same image is pickable for a WhatsApp image header
+When I choose it for an RCS card image on a JIO agent
+Then it is added, and the checklist flags its size against the 2 MB limit with "The provider would reject this file, so the template can't be submitted with it"
+And Submit for approval is refused until I replace it
+And the same image added to a WhatsApp image header shows no error
 
-AC-7 (verifies R-8, negative): Expired media is blocked
+AC-7 (verifies R-8, R-10): Expired media is not in the picker
 Given an asset whose valid-until date has passed
 When I open Choose from Assets in any builder
-Then it is greyed out and labelled "Expired", with "Expired <date>. Renew it in Templates -> Assets to use it." on hover
+Then that asset is not listed
+And a template that already uses it shows "This asset expired on <date> ... Its link keeps working until <date>; replace it before then"
 
 AC-8 (verifies R-9): Builder upload lands in Assets
 Given I upload a valid file from a builder's media field
@@ -142,8 +144,8 @@ Then no new AI call is made and no loading state appears
 Rules:
 - AI never writes into a template without an explicit Use this.
 - The merchant UI never names the underlying model or vendor; it shows "AI Assist" only.
-- A channel slot never accepts media that breaks its format, size or max-edge rule, whatever the source (library, upload, generate, URL).
-- Expired assets cannot be attached to new templates.
+- Nothing is blocked at pick time; a template is never submitted with media that breaks its channel's format, size or max-edge rule, whatever the source (library, upload, generate, URL).
+- Expired assets are not in the library or any picker; templates already using one are warned to replace it.
 - Channel limits come from one spec definition; the UI, the checks and the docs read the same values.
 
 ## Channel media and content spec (reference)
@@ -176,7 +178,7 @@ The full, sourced tables are in the attached `channel-media-specs.md`. Summary o
 |---|---|---|
 | Ask the channel at upload | Gupshup (uploads bound to one WhatsApp app) | Rejected: assets are reused across channels and the same image is valid for one and not another |
 | Accept anything, validate at pick | Braze, CleverTap, MoEngage, Iterable | Adopted for pick time |
-| Hybrid (chosen) | This product | Channel-agnostic upload with the largest per-kind cap, per-asset channel badges, hard block at pick, warnings for ratio, channel-sized generation presets |
+| Hybrid (chosen) | This product | Channel-agnostic upload with the largest per-kind cap, per-asset channel badges, any asset pickable, problems flagged after adding, Submit refused only for files the channel would reject, channel-sized generation presets |
 
 ## Dependencies and assumptions
 
@@ -190,7 +192,8 @@ The full, sourced tables are in the attached `channel-media-specs.md`. Summary o
 - [Attach: Templates with Channel Templates selected, WhatsApp tab]
 - [Attach: AI Assist Write new with 3 options (1 / 3)]
 - [Attach: AI Assist Improve: a Shorter version with changes highlighted]
-- [Attach: Media picker with a blocked and a warned asset]
-- [Attach: Spec checklist and Links in this message]
+- [Attach: Media picker]
+- [Attach: Media field checklist flagging a file that is too large]
+- [Attach: Links in this message]
 - Attachment: channel-media-specs.md
 ````

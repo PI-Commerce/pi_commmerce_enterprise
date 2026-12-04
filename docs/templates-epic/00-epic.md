@@ -52,7 +52,7 @@ Templates stays a single item in the sidebar. The page gets four sections, in th
 
 - Templates shows four sections in the order Channel Templates, Assets, Brand kit, Explore; Channel Templates works exactly as the template manager does today, plus AI Assist.
 - A merchant can generate options or improve existing copy with AI in each channel's builder, within that channel's rules, browse every version, and apply one explicitly.
-- No media that a channel would reject can be attached to a template or a send: it is blocked at pick time with the exact reason.
+- No template is submitted with media its channel would reject: problems are flagged as soon as the media is added.
 - Every asset has a public link, a valid-until date and visible channel compatibility; storage is metered against the tenant quota.
 - Turning on On-brand applies the saved Brand kit in a documented, visible way (palette, logo compositing, style, avoid list).
 - A template created or edited in Templates is selectable with the same rules in Journeys and Broadcasts, and media added anywhere shows up in Assets.

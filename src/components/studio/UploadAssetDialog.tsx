@@ -43,8 +43,8 @@ type Staged = {
  * - Rejects, with the reason, any file no channel can send (format, or over the
  *   largest per-kind cap). Everything else is accepted channel-agnostically.
  * - Reads image / video dimensions and shows which channels each file fits.
- * - When opened for a specific slot (`slot`), also blocks files that break that
- *   slot's rules, so a builder never receives an asset it can't use.
+ * - When opened for a specific slot (`slot`), files that don't fit that slot are
+ *   still accepted, with a note; the builder's checklist flags them once added.
  * - Tags pick from existing library tags; valid-until defaults to 12 months.
  */
 export function UploadAssetDialog({
@@ -82,10 +82,6 @@ export function UploadAssetDialog({
       const reason = libraryRejectReason({ name: file.name, type: file.type, size: file.size });
       if (reason) { bad.push({ name: file.name, reason }); continue; }
       const kind = kindFromMime(file.type || file.name);
-      if (slot) {
-        const check = checkAssetForSlot({ name: file.name, kind, mime: file.type, sizeBytes: file.size }, slot);
-        if (!check.ok) { bad.push({ name: file.name, reason: check.errors[0] }); continue; }
-      }
       ok.push({ file, url: URL.createObjectURL(file), kind });
     }
     setRejected((prev) => [...prev, ...bad]);
@@ -204,6 +200,11 @@ export function UploadAssetDialog({
                           {s.width && s.height ? ` · ${s.width}×${s.height}` : ""}
                           {s.durationSec ? ` · ${s.durationSec}s` : ""}
                         </span>
+                        {slot && (() => {
+                          const c = checkAssetForSlot({ name: s.file.name, kind: s.kind, mime: s.file.type, sizeBytes: s.file.size, width: s.width, height: s.height }, slot);
+                          const msg = c.errors[0] ?? c.warnings[0];
+                          return msg ? <span className="mt-0.5 block text-[10.5px] leading-snug text-amber-700 dark:text-amber-300">{msg}</span> : null;
+                        })()}
                         <span className="mt-0.5 flex flex-wrap gap-1">
                           {fit.map((f) => (
                             <span

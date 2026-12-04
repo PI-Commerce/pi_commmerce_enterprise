@@ -190,6 +190,39 @@ export function isAssetExpired(validUntil?: string): boolean {
   return d.getTime() < startOfToday().getTime();
 }
 
+/**
+ * Expiry model: on its valid-until date an asset leaves the library and every
+ * picker. For the grace period it is only listed under "Recently expired" (where
+ * the owner can renew it) and its public link keeps serving so templates that
+ * already use it don't break; after that it is deleted.
+ */
+export function isAssetInGrace(validUntil?: string): boolean {
+  const d = parseAssetDate(validUntil);
+  if (!d || !isAssetExpired(validUntil)) return false;
+  const end = new Date(d);
+  end.setDate(end.getDate() + ASSET_POLICY.expiredGraceDays);
+  return end.getTime() >= startOfToday().getTime();
+}
+
+/** The date the public link stops working (valid-until + grace), as a label. */
+export function graceEndsLabel(validUntil?: string): string | undefined {
+  const d = parseAssetDate(validUntil);
+  if (!d) return undefined;
+  const end = new Date(d);
+  end.setDate(end.getDate() + ASSET_POLICY.expiredGraceDays);
+  return dateLabel(end);
+}
+
+/** Assets in the library and pickers: everything not expired. */
+export function activeAssets(items: StudioAsset[]): StudioAsset[] {
+  return items.filter((a) => !isAssetExpired(a.validUntil));
+}
+
+/** Expired assets still inside their grace period (renewable). */
+export function recentlyExpiredAssets(items: StudioAsset[]): StudioAsset[] {
+  return items.filter((a) => isAssetInGrace(a.validUntil));
+}
+
 /** True when the asset is still valid but expires within the "soon" window. */
 export function isAssetExpiringSoon(validUntil?: string): boolean {
   const d = parseAssetDate(validUntil);
@@ -254,7 +287,7 @@ export const SEED_ASSETS: StudioAsset[] = [
     width: 1200,
     height: 628,
     tags: ["festive", "diwali", "marketing", "hero"],
-    validUntil: "31 Oct 2026",
+    validUntil: "25 Nov 2026",
     url: "https://cdn.picomm.in/rcs/festive.png",
     previewUrl: seedThumb("Festive Diwali sale", 1200, 628, 3),
     origin: { surface: "assets", via: "upload" },

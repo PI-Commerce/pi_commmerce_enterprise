@@ -39,9 +39,9 @@ Out:
 ## Requirements
 
 Library and cards:
-R-1: Stats strip: All assets, Images, Videos, Documents, Needs attention (expired and expiring soon counts, click to filter) and Storage (used of quota with a bar).
-R-2: Filters that combine: search (name, tag, owner), Type, Tag (existing tags with counts), Owner, Fits (Any, WhatsApp, RCS) and Status (Active, Expiring soon, Expired). Clear filters is one click; empty states distinguish "no assets yet" from "no assets match your filters".
-R-3: Each card shows a real thumbnail (or kind icon), kind badge, AI badge when generated, status badge (Expired, or Expires in N days), size, dimensions, duration, channel fit chips (WhatsApp, RCS) with the reason on hover when it does not fit, tags (click to filter), the public URL (click to copy), valid-until, owner, created date and, when added outside Assets, "via <surface>".
+R-1: Stats strip: All assets, Images, Videos, Documents (active assets only), Needs attention (expiring soon and recently expired counts, click to filter) and Storage (used of quota with a bar).
+R-2: Filters that combine: search (name, tag, owner), Type, Tag (existing tags with counts), Owner, Fits (Any, WhatsApp, RCS) and Status (All active, Expiring soon, Recently expired). Clear filters is one click; empty states distinguish "no assets yet" from "no assets match your filters".
+R-3: Each card shows a real thumbnail (or kind icon), kind badge, AI badge when generated, an "Expires in N days" badge inside 14 days, size, dimensions, duration, channel fit chips (WhatsApp, RCS) with the reason on hover when it does not fit, tags (click to filter), the public URL (click to copy), valid-until, owner, created date and, when added outside Assets, "via <surface>".
 R-4: Card actions: Copy public link, Extend / Renew for 12 months, Delete. Delete asks for confirmation and explains the link keeps serving for 30 days.
 
 Public URL:
@@ -50,7 +50,7 @@ R-5: Every asset gets a permanent, unguessable public HTTPS URL on our own domai
 Validity (expiry):
 R-6: Valid-until is a date picker bounded to tomorrow and today plus 24 months, with presets 30 days, 90 days, 6 months, 12 months. New uploads and generations default to 12 months.
 R-7: Owners are warned 14 days and 3 days before expiry; the asset shows "Expires in N days" inside 14 days.
-R-8: After expiry the asset cannot be attached to new templates or sends (greyed out and labelled "Expired" in every picker, with the renewal hint on hover), its public URL keeps serving for 30 days so sent messages are unaffected, then it is archived. Renew restores it.
+R-8: On its valid-until date the asset leaves the library: it no longer appears in Assets or in any picker. For 30 days it is listed only under Status = Recently expired, where the owner can Renew it, and its public URL keeps serving so templates and sends already using it do not break; after 30 days it is deleted. Templates that use an expired asset show a warning to replace it (T1).
 R-9: Provider media clocks (Meta media id 30 days, Google RCS cache 60 days) are internal and refreshed automatically; they are never shown as expiry.
 
 Storage:
@@ -87,11 +87,11 @@ Given I open Upload
 Then valid-until defaults to 12 months from today
 And dates beyond 24 months cannot be chosen
 
-AC-5 (verifies R-7, R-8, negative): Expired asset
+AC-5 (verifies R-7, R-8): Expired asset leaves the library
 Given an asset whose valid-until has passed
-Then its card shows Expired and "can't be attached"
-And it is disabled in every media picker
-And Renew for 12 months makes it pickable again
+Then it is not in the Assets grid or in any media picker
+And it is listed under Status = Recently expired with "Expired <date>, link works until <date + 30 days>"
+And Renew for 12 months returns it to the library
 
 AC-6 (verifies R-10, R-11, negative): Quota
 Given storage is at 100%
@@ -118,7 +118,7 @@ And cancelling keeps the asset
 
 Rules:
 - Public asset URLs are never signed or time-limited.
-- Expired assets stay visible, flagged, and cannot be attached.
+- Expired assets leave the library at once; they are renewable for 30 days, then deleted.
 - Quota never blocks sending.
 
 ## Dependencies and assumptions
