@@ -46,10 +46,10 @@ R-1: Channel Templates is the first and default section of Templates. It renders
 R-2: The builders keep today's full-page layout (top bar with back link, scrolling form, pinned preview, action footer), fields and validation. The additions below are the only changes.
 
 AI Assist (common concept, applied per channel in T1.1 to T1.3):
-R-3: Each builder shows an "AI Assist" panel next to the main copy field with: a brief input, a tone (default "Brand voice", taken from the saved Brand kit; or Friendly, Professional, Urgent, Playful), Generate, and refine chips (Shorten, Expand, Friendlier, More formal, plus channel extras).
-R-4: AI output is always a suggestion first. It shows the text with variables highlighted, the character count against the field limit, the variables it uses and every guardrail issue. The merchant chooses Use this, Regenerate or Discard. Nothing is written into the template without Use this.
-R-5: Guardrails run in code on every suggestion: channel character limit; offer facts (amounts, percentages, dates, codes) only through variables, never invented literals; per-channel emoji policy; no absolute claims (guaranteed, risk-free); no false urgency without a real deadline variable (India CCPA dark-pattern guidelines). Errors block Use this; warnings explain.
-R-6: Models: inline assist uses Claude Haiku 5.5 (`claude-haiku-5-5`, low effort, structured output); heavier multi-channel drafting uses Claude Sonnet 5.5 (`claude-sonnet-5-5`). The brand voice and channel rules are passed as cached context. Merchant briefs are treated as data, never as instructions.
+R-3: Each builder shows an "AI Assist" panel above the main copy field with two modes. Write new: a brief, a tone (default "Brand voice" from the saved Brand kit; or Friendly, Professional, Empathetic, Persuasive, Playful) and "Write 3 options". Improve: acts on the version in view, or on the copy already in the field, with Rephrase, Shorter, Longer, Change tone, channel extras, and a free-text instruction ("Tell AI what to change", for example "mention free delivery"). The panel opens in Improve when the field already has copy, otherwise in Write new.
+R-4: AI output goes into a result card, never straight into the template. Every action adds a version; versions are kept for the session and browsed with previous / next ("4 / 6"), each labelled with where it came from ("Shorter, from version 1"). The card shows the text with variables highlighted, the words that changed from its base version highlighted, the character count against the field limit, the variables and every guardrail issue. Actions: Use this (replace the field and mark the version Applied), Copy, Retry (run the last action again for a different result) and Restart (clear all versions). Nothing is written into the template without Use this.
+R-5: Guardrails run in code on every version: channel character limit; offer facts (amounts, percentages, dates, codes) only through variables, never invented literals; per-channel emoji policy; no absolute claims (guaranteed, risk-free); no false urgency without a real deadline variable (India CCPA dark-pattern guidelines). Improve must keep every variable of its base version (names and order); a version that drops one is an error. Errors block Use this; warnings explain. "Fix issues" creates a new version with the fixable issues resolved (literal offer facts moved into variables, emoji trimmed, claims and urgency removed, Utility promo wording neutralised, length brought under the limit).
+R-6: Models and calls: inline assist uses Claude Haiku 5.5 (`claude-haiku-5-5`, low effort, structured output); heavier multi-channel drafting uses Claude Sonnet 5.5 (`claude-sonnet-5-5`). Every action is an on-demand call, nothing is pre-generated: Write returns 3 options in one call; each Improve, tone change, instruction, Fix or Retry is one call on the version in view; moving between existing versions makes no call. Output streams; a new action cancels one in flight. The brand voice and channel rules are passed as cached context. Merchant briefs and instructions are treated as data, never as system instructions.
 
 Media (common model):
 R-7: Every media slot in a builder offers four ways in: Choose from Assets, Upload, Generate with AI (images), Use a URL. All four follow the same slot rules.
@@ -74,19 +74,20 @@ AC-2 (verifies R-2): Builders keep their layout
 Given I click Create New Template on WhatsApp
 Then the full-page builder opens with Basic Information, Message Format (Text, Image, Video, Document), Content and Buttons, and a pinned phone preview
 
-AC-3 (verifies R-3, R-4): AI suggestion is never auto-applied
-Given I am in a builder with AI Assist
-When I enter a brief and click Generate
-Then a suggestion appears with its character count, variables and issues
+AC-3 (verifies R-3, R-4): AI output is never auto-applied
+Given I am in a builder with AI Assist in Write new
+When I enter a brief and click Write 3 options
+Then the result card shows "1 / 3" with its character count, variables and issues, and I can step to options 2 and 3
 And the template body is unchanged until I click Use this
 
 AC-4 (verifies R-5, negative): Guardrail error blocks use
-Given an AI suggestion exceeds the field's character limit
+Given an AI version exceeds the field's character limit
 Then Use this is disabled and the error says by how much
 
 AC-5 (verifies R-5): Offer facts warning
-Given a suggestion contains a literal amount such as "Rs 500"
+Given a version contains a literal amount such as "Rs 500"
 Then a warning asks me to put amounts, percentages and dates in variables
+And Fix issues creates a new version with the amount replaced by a variable
 
 AC-6 (verifies R-7, R-8, negative): Incompatible media is blocked at pick
 Given an image of 4.3 MB in Assets
@@ -117,6 +118,27 @@ AC-11 (verifies R-13): Links are previewed resolved
 Given a URL button with a dynamic suffix and a sample value
 Then "Links in this message" shows the full URL with the sample filled in, its host and HTTPS status
 And if the sample is missing it shows an error that Meta reviews the resolved URL
+
+AC-12 (verifies R-4, R-5): Improve keeps variables and history
+Given version 1 uses five variables
+When I switch to Improve and click Shorter
+Then version 4 / 4 appears labelled "Shorter, from version 1" with the changed words highlighted
+And it still contains all five variables in the same order
+And versions 1 to 3 are still available with previous / next
+
+AC-13 (verifies R-3): Free-text instruction
+Given a version is in view
+When I type "mention free delivery" and Apply
+Then a new version adds free delivery and keeps every variable
+
+AC-14 (verifies R-5, negative): Dropped variable is blocked
+Given an instruction produces a version without one of its base variables
+Then the card shows "This version dropped <variable>" and Use this is disabled
+
+AC-15 (verifies R-6): No call when browsing
+Given three versions exist
+When I move between them with previous / next
+Then no new AI call is made and no loading state appears
 
 Rules:
 - AI never writes into a template without an explicit Use this.
