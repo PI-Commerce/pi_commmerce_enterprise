@@ -1,9 +1,9 @@
-# PICOM-7682 (edit: replace Description) - T3: Assets section
+# PICOM-7682 (edit: replace Summary and Description) - T3: Assets section
 
 ### Summary
 
 ```
-T3: Assets section
+T3: Templates: Assets section
 ```
 
 ### Description
@@ -15,9 +15,9 @@ As a merchant, I want one media library where every image, video and document ha
 
 ## Background and context
 
-Before, assets had a free-text "valid until", optional expiry, no public link (seed links did not resolve), free-typed tags that drifted ("festive", "Festive", "festival"), no storage limit, no channel compatibility and media added elsewhere never reached the library.
+Today there is no shared media library. Media is uploaded inside each template and cannot be reused; it has no public link of its own, no validity date, no tags and no view of which channels it works on. Media used in Journeys, Broadcasts or WhatsApp Flows is entered as a URL and kept nowhere.
 
-Now, Assets is the single library behind every media slot in the product. Industry research shaped the policy:
+Assets is a new section of Templates: the single library behind every media slot in the product. Industry research shaped the policy:
 - No engagement platform publishes a standard expiry; the recurring retention figure is 12 to 13 months (Twilio media, Airship library, Kameleoon). Default 12 months, max 24.
 - Engagement platforms keep URLs alive after deletion so live sends never break (Braze, Iterable). We keep a 30-day grace.
 - Storage: leading platforms advertise unlimited storage; 10 GB per tenant holds about 10,000 to 30,000 optimised message images and works as an abuse guard. Warn at 80% and 95%, block uploads at 100%, never block sends.
@@ -29,11 +29,10 @@ Now, Assets is the single library behind every media slot in the product. Indust
 
 In:
 - Library surface: stats, search and filters, grid cards, actions.
-- Public URL per asset; validity policy and renew; storage quota; tag dropdown; channel compatibility; upload caps; generation entry; origin surface; delete with confirmation.
+- Storage and CDN hosting with a public URL per asset; validity policy and renew; storage quota; tag dropdown; channel compatibility; upload caps; AI generation entry; origin surface; delete with confirmation.
 
 Out:
 - Media upload / get APIs returning a media id (Phase 2).
-- Real CDN, storage and model backends (prototype mocks them).
 - Folders and asset rename (later).
 - Brand kit contents (T4); builder media field (T2).
 
@@ -124,7 +123,7 @@ Rules:
 
 ## Dependencies and assumptions
 
-- T2 (pick-time checks use the same specs), T4 (On-brand generation), T6 (other surfaces write here).
+- T2 (pick-time checks use the same specs), T4 (On-brand generation), T5 (other surfaces write here).
 - Quota tiers by plan are confirmed by billing; 10 GB is the paid default.
 
 ## Design and references

@@ -1,9 +1,9 @@
-# PICOM-7683 (edit: replace Description) - T4: Brand kit section
+# PICOM-7683 (edit: replace Summary and Description) - T4: Brand kit section
 
 ### Summary
 
 ```
-T4: Brand kit section
+T4: Templates: Brand kit section
 ```
 
 ### Description
@@ -15,7 +15,7 @@ As a merchant, I want a Brand kit that clearly states how it controls AI generat
 
 ## Background and context
 
-Before, the Brand kit held a name, wordmark, palette, fonts, tone and keywords, and generation drew the wordmark onto images. It did not explain what On-brand did, the logo could not be placed, and there was no reference for how logo and colours should be briefed or which model to use.
+Today there is no brand context in the product: nothing keeps generated or previewed creative consistent with the merchant's brand, and there is no guidance on how a logo and brand colours should be used with an image model, or which model to use. The Brand kit is a new section of Templates that holds this context and governs every on-brand generation.
 
 Research shaped the rules:
 - Logos: every serious tool composites the logo after generation (Canva, Adobe GenStudio, Typeface, Pencil, Bannerbear, Braze; OpenAI's own guide recommends compositing for exact fidelity). Image models distort logos, and model vendors' indemnities exclude trademark claims.
@@ -28,10 +28,10 @@ In:
 - Brand kit editor fields: identity, logo (file, placement, size), palette with roles, imagery style, tone, fonts, style keywords, never include.
 - Governance explainer, live preview, prompt reference, recommended models.
 - How On-brand applies the saved kit in generation (T3) and Brand voice in AI copy (T2).
+- Image generation through one model adapter (recommended models below) and the post-generation checks (text and logo detection, colour difference).
 
 Out:
 - Multiple brand kits per tenant, approval workflow for kit changes (later).
-- Real model calls and the post-generation colour / OCR checks (backend; specified here, mocked in the prototype).
 
 ## Requirements
 

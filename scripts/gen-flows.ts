@@ -295,9 +295,9 @@ const groups: { type: ExploreItem["type"]; dir: string; label: string; doc: (i: 
 const index: string[] = [
   "# Explore catalog: flow and structure docs",
   "",
-  "One file per ready-to-use starting point in Templates -> Explore. The catalog is common to every merchant (curated, seeded, read-only in Explore), so these files are the build spec: attach them to the Explore story (PICOM-7680) so anyone building or re-seeding the catalog reproduces exactly the same flows.",
+  "One file per ready-to-use starting point in Templates -> Explore. The catalog is common to every merchant (curated, seeded, read-only in Explore), so these files are the build spec: attached to the Explore story (PICOM-7680) so the catalog is built with exactly these flows.",
   "",
-  "Generated from the seed data in code (`src/lib/studio-explore.ts`, `src/lib/campaign-examples.ts`, `src/lib/agent-data.ts`, the template stores). Do not hand-edit: regenerate when the catalog changes. Template text is reproduced verbatim inside code blocks (including any emoji in the message itself); all other prose follows the house format.",
+  "Produced from the catalog definition, so every file matches the designs exactly; Product updates these files whenever the catalog changes. Template text is reproduced verbatim inside code blocks (including any emoji in the message itself); all other prose follows the house format.",
   "",
 ];
 for (const g of groups) {

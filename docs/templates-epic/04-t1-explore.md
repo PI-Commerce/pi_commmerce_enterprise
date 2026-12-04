@@ -1,11 +1,11 @@
-# PICOM-7680 (edit: replace Description) - T1: Explore section
+# PICOM-7680 (edit: replace Summary and Description) - T1: Explore section
 
-> Jira action: edit PICOM-7680 and attach every file under `flows/` (start with `flows/README.md`).
+> Jira action: edit PICOM-7680 (Summary and Description) and attach every file under `flows/` (start with `flows/README.md`).
 
 ### Summary
 
 ```
-T1: Explore section
+T1: Templates: Explore section
 ```
 
 ### Description
@@ -17,9 +17,9 @@ As a merchant, I want an Explore gallery of ready-to-use workflows, templates an
 
 ## Background and context
 
-Before, Explore was the first, default section of Pi Studio and its template handoff opened a separate Pi Studio editor. Now, Explore is the fourth section of Templates (after Channel Templates, Assets and Brand kit), and a template handoff opens the real v2 builder for that channel, pre-filled as a copy.
+Today every campaign, template and agent starts from a blank canvas, and there is no way to preview a proven pattern first. Explore is a new, fourth section of Templates (after Channel Templates, Assets and Brand kit): a searchable gallery whose cards preview in a channel-accurate view and whose primary action hands the item to the right builder. A template handoff opens that channel's existing builder in Channel Templates, pre-filled as a copy.
 
-The catalog is common to every merchant: it is curated and seeded, not tenant data. So that anyone building or re-seeding it reproduces exactly the same starting points, every item has a flow and structure document (generated from the seed), attached to this story.
+The catalog is common to every merchant: it is curated and seeded, not tenant data. So that it is built exactly as designed, every item has a flow and structure document attached to this story.
 
 ## Scope
 
@@ -42,9 +42,9 @@ R-5: Preview is channel-accurate per type: WhatsApp and RCS show a message previ
 R-6: The primary action reads "Add workflow" for a workflow and "Use this" for every other type.
 R-7: Workflow handoff: clones the example into a new campaign in Draft status and opens it in the campaign builder.
 R-8: Agent handoff: opens the agent builder pre-filled with the agent type and template.
-R-9: Template handoff: switches to Channel Templates on that channel and opens the v2 builder as a copy: title "Create Template" / "Add RCS Template", name `<name>_copy`, WhatsApp as Draft on the selected WABA with variable samples pre-filled, RCS as Pending on save.
+R-9: Template handoff: switches to Channel Templates on that channel and opens that channel's builder as a copy: title "Create Template" / "Add RCS Template", name `<name>_copy`, WhatsApp as Draft on the selected WABA with variable samples pre-filled, RCS as Pending on save.
 R-10: The Explore tab badge shows the number of starting points; the footer shows "Showing X of N ready-to-use starting points"; an empty result shows a clear empty state.
-R-11: Flow documents: one per catalog item (12 workflows, 6 WhatsApp, 4 RCS, 4 agents) with an index. Workflows: purpose, a flowchart, every node in flow order with its configuration (audience columns, template and variable mapping, conditions, delays, agent and calling window, A/B variants), every edge with its branch, and the channel templates used. Templates: full structure, variables, media slot and spec. Agents: tools, input variables, settings and master prompt. Generated from the seed so they always match the code.
+R-11: Flow documents: one per catalog item (12 workflows, 6 WhatsApp, 4 RCS, 4 agents) with an index. Workflows: purpose, a flowchart, every node in flow order with its configuration (audience columns, template and variable mapping, conditions, delays, agent and calling window, A/B variants), every edge with its branch, and the channel templates used. Templates: full structure, variables, media slot and spec. Agents: tools, input variables, settings and master prompt. Maintained by Product alongside the catalog.
 R-12 (non-functional): Filter and search update within 100 ms with no layout shift.
 
 ## Acceptance criteria
@@ -86,11 +86,11 @@ Then I see an empty state and "Showing 0 of N"
 Rules:
 - The catalog is read-only in Explore.
 - A handoff never mutates the source item; it always produces a new campaign, agent draft or template copy.
-- Flow docs are regenerated from the seed whenever the catalog changes; they are not hand-edited.
+- Whenever the catalog changes, its flow docs are updated in the same change.
 
 ## Dependencies and assumptions
 
-- Templates shell (epic); T2 (v2 builders as the template handoff target); campaign and agent builders.
+- Templates shell (epic); T2 (Channel Templates builders as the template handoff target); campaign and agent builders.
 - The catalog content is seeded and maintained outside this story.
 
 ## Design and references
