@@ -21,7 +21,7 @@ What we are building, each a deliverable story:
 
 - Channel Templates + AI Assist: AI Assist inside the WhatsApp, RCS and SMS builders (copy, media, live preview of media and links), with the channel media rules, and a sub-story per channel.
 - Assets: a shared media library with public links, expiry, storage quota, tags and channel compatibility.
-- Brand kit: the brand context that governs on-brand AI generation, with a prompt reference and recommended models.
+- Brand kit: the brand context that governs on-brand AI generation, with a prompt reference. Which image model runs is chosen internally per imagery style.
 - Explore: ready-to-use workflows, templates and agents common to every merchant, documented flow by flow.
 - Sanity check: the same template and media behaviour in Journeys, Broadcasts, WhatsApp Flows and Inbox.
 
