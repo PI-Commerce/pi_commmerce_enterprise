@@ -801,7 +801,8 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
                   category={category || undefined}
                   onAccept={(text, samples) => {
                     setBody(text.slice(0, TEMPLATE_LIMITS.bodyMax));
-                    setParams(samples);
+                    // AI drafts bring their own samples; Improve on your copy keeps the ones you entered.
+                    setParams((prev) => samples.map((s, i) => s ?? prev[i] ?? WA_SAMPLES[i] ?? "sample"));
                   }}
                 />
               </div>
@@ -1054,9 +1055,9 @@ function FormField({ label, required, hint, error, children }: {
 function WhatsAppAiAssist({ current, category, onAccept }: {
   current: string;
   category?: string;
-  onAccept: (body: string, samples: string[]) => void;
+  /** `samples[i]` is the sample for {{i+1}}; undefined entries keep the sample already entered. */
+  onAccept: (body: string, samples: (string | undefined)[]) => void;
 }) {
-  const lastNames = useRef<string[]>([]);
   return (
     <AiCopyAssist
       channel="whatsapp"
@@ -1065,10 +1066,10 @@ function WhatsAppAiAssist({ current, category, onAccept }: {
       category={category}
       emojiMax={3}
       placeholder="Describe the message, e.g. 'Diwali cashback on bill payments, ends Friday'"
-      draft={({ prompt, tone, brandTone, variant }) => {
-        lastNames.current = draftVariableNames(prompt, variant);
-        return { body: draftCopy({ prompt, channel: "whatsapp", tone, brandTone, variant, utility: category === "Utility" }) };
-      }}
+      draft={({ prompt, tone, brandTone, variant }) => ({
+        body: draftCopy({ prompt, channel: "whatsapp", tone, brandTone, variant, utility: category === "Utility" }),
+        varNames: draftVariableNames(prompt, variant),
+      })}
       extraChecks={(b) =>
         bodyEdgeVariable(b)
           ? [{ level: "error", text: "Variables can't be at the start or end of a WhatsApp template." }]
@@ -1077,8 +1078,9 @@ function WhatsAppAiAssist({ current, category, onAccept }: {
             : []}
       onAccept={(s) => {
         const n = variableCount(s.body);
-        const vals = namedValues(lastNames.current);
-        onAccept(s.body, Array.from({ length: n }, (_, i) => vals[lastNames.current[i]] ?? WA_SAMPLES[i] ?? "sample"));
+        const names = s.varNames ?? [];
+        const vals = namedValues(names);
+        onAccept(s.body, Array.from({ length: n }, (_, i) => (names[i] ? vals[names[i]] : undefined)));
       }}
     />
   );

@@ -25,25 +25,34 @@ export const COPY_MODELS = {
   drafting: { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
 } as const;
 
-export type AiTone = "Brand voice" | "Friendly" | "Professional" | "Urgent" | "Playful";
-export const AI_TONES: AiTone[] = ["Brand voice", "Friendly", "Professional", "Urgent", "Playful"];
+/**
+ * Tones (Sprinklr-style "Modify tone" set, minus luxury, plus the Brand voice
+ * default). No "Urgent": urgency is only ever tied to a real deadline variable.
+ */
+export type AiTone = "Brand voice" | "Friendly" | "Professional" | "Empathetic" | "Persuasive" | "Playful";
+export const AI_TONES: AiTone[] = ["Brand voice", "Friendly", "Professional", "Empathetic", "Persuasive", "Playful"];
+export type ConcreteTone = Exclude<AiTone, "Brand voice">;
 
-export type AiRefineOp = "shorten" | "expand" | "friendlier" | "formal" | "emoji" | "gsm";
-export const AI_REFINE_OPS: { op: AiRefineOp; label: string; channels?: StudioChannel[] }[] = [
-  { op: "shorten", label: "Shorten" },
-  { op: "expand", label: "Expand" },
-  { op: "friendlier", label: "Friendlier" },
-  { op: "formal", label: "More formal" },
-  { op: "emoji", label: "Add emoji", channels: ["whatsapp", "rcs"] },
+/**
+ * Improve actions on existing copy. Deliberately few and non-overlapping:
+ * tone lives only in the tone menu; anything else goes through the free-text
+ * instruction.
+ */
+export type AiImproveOp = "rephrase" | "shorter" | "longer" | "tone" | "gsm" | "instruction" | "fix";
+export const AI_IMPROVE_OPS: { op: AiImproveOp; label: string; channels?: StudioChannel[] }[] = [
+  { op: "rephrase", label: "Rephrase" },
+  { op: "shorter", label: "Shorter" },
+  { op: "longer", label: "Longer" },
   { op: "gsm", label: "Make GSM-7 safe", channels: ["sms"] },
 ];
 
 /** Map the Brand kit's free-text tone onto a concrete tone. */
-export function toneFromBrand(brandTone: string): Exclude<AiTone, "Brand voice"> {
+export function toneFromBrand(brandTone: string): ConcreteTone {
   const t = brandTone.toLowerCase();
-  if (/urgent|direct/.test(t)) return "Urgent";
-  if (/playful|bold|fun/.test(t)) return "Playful";
+  if (/urgent|direct|bold|persuasive/.test(t)) return "Persuasive";
+  if (/playful|fun/.test(t)) return "Playful";
   if (/professional|trust|premium|minimal|formal/.test(t)) return "Professional";
+  if (/empath|caring|support/.test(t)) return "Empathetic";
   return "Friendly";
 }
 
@@ -60,7 +69,8 @@ type IntentKey =
 
 /** Keyword → intent. First match wins (order matters — specific before generic). */
 const INTENT_RULES: { key: IntentKey; words: string[] }[] = [
-  { key: "otp", words: ["otp", "verification", "verify", "code", "login", "2fa"] },
+  // "code" alone is usually a coupon code, so OTP needs an unambiguous word.
+  { key: "otp", words: ["otp", "verification", "verify", "login code", "one-time", "one time password", "2fa"] },
   { key: "cart", words: ["cart", "abandon", "checkout", "left behind"] },
   { key: "shipping", words: ["ship", "deliver", "dispatch", "order", "track", "out for delivery"] },
   { key: "welcome", words: ["welcome", "onboard", "sign up", "signup", "joined", "new user"] },
@@ -158,19 +168,24 @@ function stripEmoji(text: string): string {
   return text.replace(EMOJI_RE, "").replace(/\u{FE0F}/gu, "").replace(/\s{2,}/g, " ").trim();
 }
 
-function applyTone(text: string, tone: Exclude<AiTone, "Brand voice">, intent: IntentKey, hasExpiry: boolean): string {
+/**
+ * Apply a tone to copy without touching its variables or inventing facts.
+ * Persuasive stresses value, never false urgency (CCPA dark-pattern guidelines).
+ */
+function applyTone(text: string, tone: ConcreteTone, intent: IntentKey | null): string {
+  const plain = stripEmoji(text);
   switch (tone) {
     case "Professional":
-      return stripEmoji(text).replace(/^Hi\b/, "Dear").replace(/!/g, ".");
-    case "Urgent":
-      // No false urgency (CCPA dark-pattern guidelines): only point at a real,
-      // variable-backed deadline; never invent "last chance" claims.
-      return hasExpiry ? stripEmoji(text) : `${stripEmoji(text)} Tap below to act on it today.`;
+      return plain.replace(/^(Hi|Hello)\b/, "Dear").replace(/!/g, ".").replace(/\bWe'd\b/g, "We would").replace(/\byou're\b/g, "you are");
+    case "Empathetic":
+      return /here (to|if) (help|you need)/i.test(plain) ? plain : `${plain} We're here if you need any help.`;
+    case "Persuasive":
+      return /make the most of it/i.test(plain) ? plain : `${plain} It's a great time to make the most of it.`;
     case "Playful":
-      return `${text} ${EMOJI_BY_INTENT[intent]}`;
+      return countEmoji(text) ? text : `${text.replace(/\.$/, "!")} ${intent ? EMOJI_BY_INTENT[intent] : "✨"}`;
     case "Friendly":
     default:
-      return text;
+      return plain.replace(/^Dear\b/, "Hi");
   }
 }
 
@@ -192,7 +207,7 @@ export function draftCopy(opts: {
   const pattern = PATTERNS[intent][(opts.variant ?? 0) % 2];
   const base = renderVars(pattern, varStyle(opts.channel));
   const tone = !opts.tone || opts.tone === "Brand voice" ? toneFromBrand(opts.brandTone ?? "") : opts.tone;
-  let out = applyTone(base, tone, intent, /expiry|due_date/.test(pattern));
+  let out = applyTone(base, tone, intent);
   if (opts.channel === "sms") out = gsmSafe(stripEmoji(out));
   if (opts.utility) out = stripEmoji(out);
   return out;
@@ -209,28 +224,197 @@ export function draftTitle(prompt: string): string {
   return titles[intent];
 }
 
-/** Refine an existing body with a single operation. */
-export function refineCopy(body: string, op: AiRefineOp): string {
-  const text = body.trim();
-  if (!text) return text;
-  switch (op) {
-    case "shorten": {
-      const first = text.split(/(?<=[.!?])\s/)[0];
-      return first || text.slice(0, 120);
-    }
-    case "expand":
-      return `${text} Tap below to learn more, or reply to this message and we'll help you out.`;
-    case "formal":
-      return stripEmoji(text).replace(/^Hi\b/, "Dear").replace(/!/g, ".");
-    case "friendlier":
-      return text.replace(/^Dear\b/, "Hi").replace(/\.$/, "!");
-    case "emoji":
-      return countEmoji(text) ? text : `${text} ✨`;
-    case "gsm":
-      return gsmSafe(stripEmoji(text));
-    default:
-      return text;
+/* --------------------------- Improve (variable-safe) --------------------------- */
+
+const VAR_RE = /\{\{\s*[\w.]+\s*\}\}/g;
+const hasVar = (s: string) => /\{\{\s*[\w.]+\s*\}\}/.test(s);
+
+/** The variables a text uses, in order of first appearance. */
+export function variablesIn(text: string): string[] {
+  const out: string[] = [];
+  for (const m of text.matchAll(VAR_RE)) { const v = m[0].replace(/\s+/g, ""); if (!out.includes(v)) out.push(v); }
+  return out;
+}
+
+const splitSentences = (t: string) => t.split(/(?<=[.!?])\s+/).filter(Boolean);
+const tidy = (t: string) => t.replace(/\s{2,}/g, " ").replace(/\s+([.,!?])/g, "$1").replace(/\.\./g, ".").trim();
+
+/** Filler phrases Shorter can drop without losing meaning. */
+const FILLERS: RegExp[] = [
+  /,?\s*(just|really|simply)\b/gi,
+  /\s+this week\b/gi,
+  /\s+anytime\b/gi,
+  /,?\s*if you have any questions\b/gi,
+  /\s*Tap below to (learn more|start shopping)[^.!?]*[.!?]/gi,
+  /,? or reply to this message( and we'll help you out)?/gi,
+  /\s*We're here if you need any help\./gi,
+  /\s*It's a great time to make the most of it\./gi,
+];
+
+function shorter(text: string): string {
+  let t = text;
+  for (const f of FILLERS) t = t.replace(f, "");
+  t = tidy(t);
+  if (t.length > text.length * 0.85) {
+    // Drop trailing sentences that carry no variables (never a variable-bearing one).
+    const s = splitSentences(t);
+    for (let i = s.length - 1; i > 0; i--) if (!hasVar(s[i])) { s.splice(i, 1); break; }
+    t = s.join(" ");
   }
+  return tidy(t);
+}
+
+function longer(text: string, channel: StudioChannel): string {
+  const extra = channel === "sms"
+    ? ["Thank you.", "Reach us any time for help."]
+    : ["Tap below to see all the details.", "Reply to this message if you need any help."];
+  const add = extra.find((e) => !text.includes(e));
+  return add ? tidy(`${text} ${add}`) : text;
+}
+
+const REPHRASE: [RegExp, string][] = [
+  [/^Hi\b/, "Hello"], [/^Hello\b/, "Hi"],
+  [/\benjoy\b/i, "get"], [/\bclaim your deal\b/i, "redeem the offer"],
+  [/\bis on its way\b/i, "has shipped"], [/\bhas shipped\b/i, "is on its way"],
+  [/\bComplete your order\b/i, "Finish checking out"], [/\bTap below\b/, "Use the button below"],
+  [/\bWe'd love\b/i, "We would love"], [/\bPay now\b/i, "Pay securely now"],
+  [/\bwaiting in your cart\b/i, "saved in your cart"], [/\bwelcome to\b/i, "thanks for joining"],
+];
+
+function rephrase(text: string, variant: number): string {
+  let t = text;
+  let applied = 0;
+  // Rotate the starting rule so Retry gives a different rephrase.
+  for (let k = 0; k < REPHRASE.length && applied < 3; k++) {
+    const [re, to] = REPHRASE[(k + variant * 3) % REPHRASE.length];
+    if (re.test(t)) { t = t.replace(re, to); applied++; }
+  }
+  if (!applied) {
+    const s = splitSentences(t);
+    if (s.length > 2 && !hasVar(s[s.length - 1])) t = [s[0], s[s.length - 1], ...s.slice(1, -1)].join(" ");
+  }
+  return tidy(t);
+}
+
+/** Best-effort handling of a free-text instruction (the real model follows any instruction). */
+function followInstruction(text: string, instruction: string, channel: StudioChannel): string {
+  const i = instruction.trim();
+  const low = i.toLowerCase();
+  if (/short|concise|brief|trim/.test(low)) return shorter(text);
+  if (/long|detail|elaborate|expand/.test(low)) return longer(text, channel);
+  if (/formal|professional/.test(low)) return applyTone(text, "Professional", null);
+  if (/friend|casual|warm/.test(low)) return applyTone(text, "Friendly", null);
+  if (/empath|caring|kind/.test(low)) return applyTone(text, "Empathetic", null);
+  if (/emoji/.test(low) && channel !== "sms") return applyTone(text, "Playful", null);
+  const mention = /^(mention|add|include)\s+(.+)$/i.exec(i);
+  if (mention) {
+    const what = mention[2].replace(/[.]+$/, "");
+    return tidy(`${text} ${what.charAt(0).toUpperCase()}${what.slice(1)} included.`);
+  }
+  const remove = /^(remove|drop|delete|no)\s+(?:the\s+)?(.+)$/i.exec(i);
+  if (remove) {
+    const what = remove[2].replace(/[.]+$/, "");
+    const re = new RegExp(`\\s*${what.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "i");
+    if (re.test(text)) return tidy(text.replace(re, ""));
+  }
+  return rephrase(text, 1);
+}
+
+/**
+ * Improve existing copy with one action. Every action preserves the copy's
+ * variables (names and order); if a free-text instruction would drop one, the
+ * guardrails flag it and block Use this.
+ */
+export function improveCopy(opts: {
+  text: string;
+  op: AiImproveOp;
+  channel: StudioChannel;
+  tone?: AiTone;
+  brandTone?: string;
+  instruction?: string;
+  variant?: number;
+}): string {
+  const text = opts.text.trim();
+  if (!text) return text;
+  let out: string;
+  switch (opts.op) {
+    case "shorter": out = shorter(text); break;
+    case "longer": out = longer(text, opts.channel); break;
+    case "rephrase": out = rephrase(text, opts.variant ?? 0); break;
+    case "tone": {
+      const t = !opts.tone || opts.tone === "Brand voice" ? toneFromBrand(opts.brandTone ?? "") : opts.tone;
+      out = applyTone(text, t, null); break;
+    }
+    case "gsm": out = gsmSafe(stripEmoji(text)); break;
+    case "instruction": out = followInstruction(text, opts.instruction ?? "", opts.channel); break;
+    default: out = text;
+  }
+  if (opts.channel === "sms") out = gsmSafe(stripEmoji(out));
+  return out;
+}
+
+/**
+ * One-click fixes for guardrail issues (the deterministic ones run in code; a
+ * real model handles rewrites that need judgement). Keeps all variables.
+ */
+export function fixCopy(opts: { text: string; channel: StudioChannel; limit: number; category?: string; emojiMax?: number }): string {
+  let t = opts.text;
+  const numbered = opts.channel === "whatsapp";
+  // 1) Literal offer facts -> variables.
+  const facts = literalOfferFacts(t);
+  for (const f of facts) {
+    const name = /%/.test(f) ? "discount" : /\d{1,2}(st|nd|rd|th)?\s[a-z]/i.test(f) ? "expiry_date" : "amount";
+    t = t.replace(f, numbered ? "{{__NEW__}}" : `{{${name}}}`);
+  }
+  if (numbered) t = renumberPositional(t);
+  // 2) Absolute claims and false urgency.
+  t = t.replace(BANNED_CLAIMS, "").replace(FALSE_URGENCY, "");
+  // 3) Promotional wording in a Utility template.
+  if (opts.category === "Utility") {
+    t = t.replace(/\b(offer|deal|sale)\b/gi, "update").replace(/\bdiscount\b/gi, "benefit").replace(/\b(shop|buy) now\b/gi, "view details").replace(/%\s?off\b/gi, "% benefit");
+  }
+  // 4) Emoji over the cap.
+  const cap = opts.emojiMax ?? (opts.channel === "sms" ? 0 : 3);
+  let seen = 0;
+  t = t.replace(EMOJI_RE, (e) => (++seen > cap ? "" : e));
+  if (opts.channel === "sms") t = gsmSafe(t);
+  // 5) WhatsApp: no variable at the very start or end.
+  if (numbered) {
+    if (/^\s*\{\{\s*\d+\s*\}\}/.test(t)) t = `Hi ${t.trim()}`;
+    if (/\{\{\s*\d+\s*\}\}\s*$/.test(t)) t = `${t.trim()}. Thank you.`;
+  }
+  // 6) Over the limit -> shorter, a few passes.
+  for (let i = 0; i < 3 && t.length > opts.limit; i++) t = shorter(t);
+  return tidy(t);
+}
+
+/** Renumber positional variables in order of appearance ({{__NEW__}} gets a slot too). */
+function renumberPositional(text: string): string {
+  const order: string[] = [];
+  const tokens = text.match(/\{\{\s*(\d+|__NEW__)\s*\}\}/g) ?? [];
+  let fresh = 0;
+  const keyed = tokens.map((tok) => (/__NEW__/.test(tok) ? `new${fresh++}` : tok.replace(/\s+/g, "")));
+  for (const k of keyed) if (!order.includes(k)) order.push(k);
+  let i = 0;
+  return text.replace(/\{\{\s*(\d+|__NEW__)\s*\}\}/g, () => `{{${order.indexOf(keyed[i++]) + 1}}}`);
+}
+
+/** Word-level diff: which words of `next` are new compared with `base` (for highlighting). */
+export function changedWords(base: string, next: string): boolean[] {
+  const a = base.split(/\s+/);
+  const b = next.split(/\s+/);
+  const dp: number[][] = Array.from({ length: a.length + 1 }, () => new Array(b.length + 1).fill(0));
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) {
+    dp[i][j] = a[i] === b[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+  }
+  const changed = new Array(b.length).fill(true);
+  let i = 0; let j = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { changed[j] = false; i++; j++; }
+    else if (dp[i + 1][j] >= dp[i][j + 1]) i++;
+    else j++;
+  }
+  return changed;
 }
 
 /** Replace characters that force UCS-2 with GSM-7 equivalents. */
@@ -276,10 +460,17 @@ export function copyGuardrails(opts: {
   category?: string;
   /** Emoji cap for this field (0 = none allowed). */
   emojiMax?: number;
+  /** Variables of the version this one was derived from (an Improve must keep them all). */
+  baseVars?: string[];
 }): CopyIssue[] {
   const { channel, text, limit } = opts;
   const issues: CopyIssue[] = [];
   if (!text.trim()) return issues;
+  if (opts.baseVars?.length) {
+    const now = variablesIn(text);
+    const lost = opts.baseVars.filter((v) => !now.includes(v));
+    if (lost.length) issues.push({ level: "error", text: `This version dropped ${lost.join(", ")}. Variables must be kept; use Fix or pick another version.` });
+  }
   if (text.length > limit) issues.push({ level: "error", text: `${text.length}/${limit} characters: over the ${channelName(channel)} limit. Use Shorten.` });
   const facts = literalOfferFacts(text);
   if (facts.length) issues.push({ level: "warn", text: `Literal offer facts (${facts.join(", ")}): put amounts, percentages and dates in variables so they come from your campaign data, not the copy.` });
