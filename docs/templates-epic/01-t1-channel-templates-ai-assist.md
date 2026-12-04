@@ -60,7 +60,7 @@ R-11: A pasted URL must be HTTPS and end in an allowed extension; the preview ac
 
 Preview (live, inline):
 R-12: The phone preview renders the real attached media (image as cropped by the channel, video poster, document chip) and the body with sample values filled in.
-R-13: Under every preview, "Links in this message" lists each link exactly as the recipient gets it (dynamic parts filled with the sample), its host, HTTPS status, how the channel opens it, click tracking, and any problem (missing sample, over-length, public shortener, not whitelisted).
+R-13: Under every preview, "Links in this message" lists each link exactly as the recipient gets it (dynamic parts filled with the sample), its host, HTTPS status, how the channel opens it, click tracking, and any problem (missing sample, over-length, public shortener). For SMS it adds a reminder that the link must be whitelisted on the DLT portal; the product does not hold that whitelist, so it never flags a link as blocked.
 R-14 (non-functional): Preview, checklist and links panel update within 100 ms of an edit on a mid-tier laptop; AI output starts streaming within 1 second and completes within 3 seconds at p95.
 
 ## Acceptance criteria
@@ -160,7 +160,7 @@ The full, sourced tables are in the attached `channel-media-specs.md`. Summary o
 | RCS card image (JIO, Netcore-VI) | JPG, JPEG, PNG, GIF | 2 MB | No redirects, accurate Content-Type | Per card shape: 3:1, 2:1, 3:2, 3:4 |
 | RCS card video | MP4, MPEG, WebM | 10 MB | Thumbnail required | Per card shape |
 | RCS video thumbnail | JPG, JPEG, PNG | 40 KB | Same aspect as the video | - |
-| SMS | No media | - | Links only on DLT-whitelisted domains | One 160-character GSM-7 segment |
+| SMS | No media | - | Links must be whitelisted on the DLT portal (reminder only) | One 160-character GSM-7 segment |
 
 | Field | WhatsApp | RCS | SMS |
 |---|---|---|---|
@@ -168,7 +168,7 @@ The full, sourced tables are in the attached `channel-media-specs.md`. Summary o
 | Title / header | Header text 60, 1 variable | Card title 200 | - |
 | Footer | 60, no variables | - | - |
 | Buttons | Max 10, 2 URL, 1 phone, label 25 | Max 4 per card, label 25 | - |
-| URL | 2,000, one variable at the end | 2,048, http(s) only | Whitelisted domains only |
+| URL | 2,000, one variable at the end | 2,048, http(s) only | Must be whitelisted on the DLT portal (reminder only) |
 | Variables | Positional `{{1}}`, sample required | Named `{{name}}` | Named, mapped to DLT typed tags |
 | Emoji (policy) | Body max 3 | Title 1, description 3 | None |
 

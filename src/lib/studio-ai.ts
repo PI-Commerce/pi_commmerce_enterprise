@@ -16,7 +16,7 @@
  * Guardrails are enforced here in code, not left to the prompt: channel length
  * limits, offer facts only via variables (no invented amounts, dates or codes),
  * per-channel emoji policy, Utility vs Marketing language, no false urgency, and
- * SMS DLT rules (typed variables, fixed-text ratio, whitelisted links, opt-out).
+ * SMS DLT rules (typed variables, fixed-text ratio, opt-out, a link whitelist reminder).
  */
 import type { StudioChannel } from "@/lib/studio-model";
 
@@ -469,7 +469,6 @@ export function toDltText(content: string): string {
   return content.replace(/\{\{\s*([\w.]+)\s*\}\}/g, (_m, name: string) => `{${dltTagFor(name)}}`);
 }
 
-/** The demo tenant's whitelisted link domains (DLT CTA whitelist). */
 /**
  * DLT rule check for SMS content (TRAI): typed variables, 2 variables normally
  * (3 in exigency), at least 30% fixed text, no adjacent variables, opt-out text
@@ -499,8 +498,8 @@ export function dltChecks(opts: { content: string; category?: string }): CopyIss
 
 /**
  * SMS patterns written for DLT from the start: at most 2 variables (never
- * adjacent), mostly fixed text, GSM-7 only, one 160-character segment, and any
- * link on a whitelisted domain.
+ * adjacent), mostly fixed text, GSM-7 only, one 160-character segment. A link is
+ * a suggestion; the merchant swaps in one whitelisted on their DLT portal.
  */
 const SMS_PATTERNS: Record<IntentKey, [string, string]> = {
   welcome: ["Welcome to ACME, {{name}}! Your account is ready. Start shopping at acme.in", "Hi {{name}}, thanks for joining ACME. Explore today's picks at acme.in"],
