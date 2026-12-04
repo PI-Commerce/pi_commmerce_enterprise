@@ -97,6 +97,6 @@ flowchart LR
 
 ## Build notes
 
-- Seeded, read-only catalog graph. "Add workflow" clones it into a new campaign in Draft status (same nodes, edges, configs and outputs) and opens the campaign builder on it. The source graph is never mutated.
+- Read-only catalog graph, shipped with the platform. "Add workflow" clones it into a new journey in Draft status (same nodes, edges, configs and outputs) and opens the Journeys builder on it. The source graph is never mutated.
 - Every channel template referenced must exist in the shared template stores (WhatsApp templates are WABA-scoped and Approved-only in the WhatsApp node).
 - Node outputs are derived, not hand-authored: WhatsApp branches come from branchable template buttons plus reply / timeout; RCS from every button plus delivered / failed / timeout.

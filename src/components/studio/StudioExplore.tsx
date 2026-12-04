@@ -82,10 +82,10 @@ const useLabel = (type: ExploreType) => (type === "workflow" ? "Add workflow" : 
  *  - template → Channel Templates, opening that channel's builder pre-filled as a
  *    copy (tweak + submit for approval). Handed over via {@link setTemplateHandoff}.
  *  - agent    → the Agent builder, hydrated from the template
- *  - workflow → cloned into an editable campaign (added to Campaigns) and opened
+ *  - workflow → cloned into an editable journey (added to Journeys) and opened
  *
- * SMS is intentionally absent — SMS templates are registered off-platform on the
- * DLT portal, so there's no in-product builder for a "Use this" to open into.
+ * SMS is intentionally absent: SMS content must be registered on the DLT portal
+ * before it is added, so a ready-made SMS template can't be used as-is.
  */
 export function StudioExplore({ onUseTemplate }: {
   /** Switch the page to Channel Templates on this channel (the builder opens from the handoff). */
@@ -111,7 +111,7 @@ export function StudioExplore({ onUseTemplate }: {
       const id = createCampaignFromExample(item.workflowExampleId);
       if (!id) { toast.error("Couldn't start that workflow — example not found."); return; }
       setPreview(null);
-      toast.success("Workflow added to Campaigns", { description: `${item.title} — opening the builder.` });
+      toast.success("Workflow added to Journeys", { description: `${item.title}: opening the builder.` });
       navigate({ to: "/campaigns/$id", params: { id } });
       return;
     }
@@ -184,7 +184,7 @@ export function StudioExplore({ onUseTemplate }: {
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
         {items.length === 0 ? (
           <div className="grid h-full place-items-center px-4 py-16 text-center text-[13px] text-muted-foreground">
-            Nothing here yet — try a different type, collection or search.
+            Nothing here yet. Try a different type, collection or search.
           </div>
         ) : (
           <div className="grid gap-4 pb-2 sm:grid-cols-2 xl:grid-cols-3">

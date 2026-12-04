@@ -232,7 +232,7 @@ function workflowDoc(item: ExploreItem): string {
   }
   if (refs.agents.size) parts.push("## Agents used", "", ...[...refs.agents].map((a) => `- \`${a}\``), "");
   parts.push("## Build notes", "");
-  parts.push("- Seeded, read-only catalog graph. \"Add workflow\" clones it into a new campaign in Draft status (same nodes, edges, configs and outputs) and opens the campaign builder on it. The source graph is never mutated.");
+  parts.push("- Read-only catalog graph, shipped with the platform. \"Add workflow\" clones it into a new journey in Draft status (same nodes, edges, configs and outputs) and opens the Journeys builder on it. The source graph is never mutated.");
   parts.push("- Every channel template referenced must exist in the shared template stores (WhatsApp templates are WABA-scoped and Approved-only in the WhatsApp node).");
   parts.push("- Node outputs are derived, not hand-authored: WhatsApp branches come from branchable template buttons plus reply / timeout; RCS from every button plus delivered / failed / timeout.");
   return parts.join("\n");
@@ -295,7 +295,7 @@ const groups: { type: ExploreItem["type"]; dir: string; label: string; doc: (i: 
 const index: string[] = [
   "# Explore catalog: flow and structure docs",
   "",
-  "One file per ready-to-use starting point in Templates -> Explore. The catalog is common to every merchant (curated, seeded, read-only in Explore), so these files are the build spec: attached to the Explore story (PICOM-7680) so the catalog is built with exactly these flows.",
+  "One file per ready-to-use starting point in Templates -> Explore. The catalog is common to every merchant (curated by Product, shipped with the platform, read-only in Explore), so these files are the build spec: attached to the Explore story (PICOM-7680) so the catalog is built with exactly these flows.",
   "",
   "Produced from the catalog definition, so every file matches the designs exactly; Product updates these files whenever the catalog changes. Template text is reproduced verbatim inside code blocks (including any emoji in the message itself); all other prose follows the house format.",
   "",

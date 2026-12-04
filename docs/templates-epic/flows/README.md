@@ -1,6 +1,6 @@
 # Explore catalog: flow and structure docs
 
-One file per ready-to-use starting point in Templates -> Explore. The catalog is common to every merchant (curated, seeded, read-only in Explore), so these files are the build spec: attached to the Explore story (PICOM-7680) so the catalog is built with exactly these flows.
+One file per ready-to-use starting point in Templates -> Explore. The catalog is common to every merchant (curated by Product, shipped with the platform, read-only in Explore), so these files are the build spec: attached to the Explore story (PICOM-7680) so the catalog is built with exactly these flows.
 
 Produced from the catalog definition, so every file matches the designs exactly; Product updates these files whenever the catalog changes. Template text is reproduced verbatim inside code blocks (including any emoji in the message itself); all other prose follows the house format.
 
