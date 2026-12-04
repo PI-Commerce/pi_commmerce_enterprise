@@ -16,7 +16,7 @@ import { toast } from "sonner";
 import { useBrandKit } from "@/lib/studio-brand";
 import {
   improveCopy, fixCopy, copyGuardrails, variablesIn, changedWords,
-  AI_TONES, AI_IMPROVE_OPS, COPY_MODELS,
+  AI_TONES, AI_IMPROVE_OPS,
   type AiTone, type AiImproveOp, type CopyIssue,
 } from "@/lib/studio-ai";
 import type { StudioChannel } from "@/lib/studio-model";
@@ -123,7 +123,7 @@ export function AiCopyAssist({
     if (!prompt.trim()) { toast.info("Describe the message you want first"); return; }
     last.current = { kind: "write" };
     const b = batch.current++;
-    run("Writing 3 options", () => {
+    run("Writing options", () => {
       const a = draft({ prompt, tone, brandTone: brand.tone, variant: b * 2 });
       const c = draft({ prompt, tone, brandTone: brand.tone, variant: b * 2 + 1 });
       const third = { ...a, body: improveCopy({ text: a.body, op: "rephrase", channel, variant: b + 1 }) };
@@ -191,9 +191,6 @@ export function AiCopyAssist({
       <button type="button" onClick={() => setOpen((o) => !o)} className="flex w-full items-center gap-2 px-3 py-2 text-left">
         <Sparkles className="h-3.5 w-3.5 text-primary" />
         <span className="text-[12px] font-semibold uppercase tracking-wide text-primary">AI Assist</span>
-        <span className="rounded-full border border-primary/20 bg-background px-1.5 py-px text-[9.5px] font-medium text-muted-foreground">
-          {COPY_MODELS.inline.label}
-        </span>
         <span className="ml-auto truncate text-[10.5px] text-muted-foreground">Brand voice: {brand.tone}</span>
         {open ? <ChevronUp className="h-3.5 w-3.5 text-muted-foreground" /> : <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />}
       </button>
@@ -220,7 +217,7 @@ export function AiCopyAssist({
                 <SelectContent>{AI_TONES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}</SelectContent>
               </Select>
               <Button size="sm" className="h-8 gap-1.5 text-[12px]" onClick={write} disabled={!!busy}>
-                <Wand2 className="h-3.5 w-3.5" /> Write 3 options
+                <Wand2 className="h-3.5 w-3.5" /> Generate
               </Button>
             </div>
           ) : (
@@ -269,7 +266,7 @@ export function AiCopyAssist({
           {busy ? (
             <div className="rounded-md border border-border bg-background p-2.5">
               <p className="mb-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <Loader2 className="h-3 w-3 animate-spin" /> {busy} with {COPY_MODELS.inline.label}…
+                <Loader2 className="h-3 w-3 animate-spin" /> {busy}…
               </p>
               <div className="space-y-1.5">
                 <div className="h-3 w-11/12 animate-pulse rounded bg-secondary" />
