@@ -487,7 +487,7 @@ export function dltChecks(opts: { content: string; category?: string }): CopyIss
   const total = content.replace(/\s+/g, "").length;
   if (total && fixed / total < 0.3) issues.push({ level: "error", text: "Less than 30% fixed text: DLT rejects templates that are mostly variables." });
   if (/\}\}\s*[,.\-:;]?\s*\{\{/.test(content)) issues.push({ level: "error", text: "Adjacent variables (only a space or punctuation between them) aren't allowed on DLT." });
-  const urls = content.match(/https?:\/\/[^\s]+|\b[\w-]+\.(in|com|co|io|app|link)(\/[^\s]*)?/gi) ?? [];
+  const urls = content.match(/https?:\/\/[^\s]+|\b(?:[\w-]+\.)+(?:in|com|co|io|app|link|ly|me|gl|net|org|xyz|to)(\/[^\s]*)?/gi) ?? [];
   for (const u of urls) {
     const host = u.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
     if (!SMS_WHITELISTED_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) {

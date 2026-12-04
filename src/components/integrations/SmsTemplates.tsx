@@ -631,7 +631,7 @@ const SMS_AI_LIMIT = 459;
 
 /** Links in an SMS (full URLs and bare "domain.in/path" links), checked against the DLT whitelist. */
 function smsPreviewLinks(text: string): PreviewLink[] {
-  const bare = text.match(/(?:^|\s)((?:[\w-]+\.)+(?:in|com|co|io|app|link)\/\S*)/gi) ?? [];
+  const bare = text.match(/(?:^|\s)((?:[\w-]+\.)+(?:in|com|co|io|app|link|ly|me|gl|net|org|xyz|to)\/\S*)/gi) ?? [];
   const urls = [...new Set([...linksInText(text), ...bare.map((b) => `https://${b.trim()}`)])];
   return urls.map((url) => {
     let host = "";
