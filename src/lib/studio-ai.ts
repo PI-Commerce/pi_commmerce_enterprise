@@ -38,7 +38,7 @@ export type ConcreteTone = Exclude<AiTone, "Brand voice">;
  * tone lives only in the tone menu; anything else goes through the free-text
  * instruction.
  */
-export type AiImproveOp = "rephrase" | "shorter" | "longer" | "tone" | "gsm" | "instruction" | "fix";
+export type AiImproveOp = "rephrase" | "shorter" | "longer" | "tone" | "gsm" | "instruction";
 export const AI_IMPROVE_OPS: { op: AiImproveOp; label: string; channels?: StudioChannel[] }[] = [
   { op: "rephrase", label: "Rephrase" },
   { op: "shorter", label: "Shorter" },
@@ -353,52 +353,6 @@ export function improveCopy(opts: {
   return out;
 }
 
-/**
- * One-click fixes for guardrail issues (the deterministic ones run in code; a
- * real model handles rewrites that need judgement). Keeps all variables.
- */
-export function fixCopy(opts: { text: string; channel: StudioChannel; limit: number; category?: string; emojiMax?: number }): string {
-  let t = opts.text;
-  const numbered = opts.channel === "whatsapp";
-  // 1) Literal offer facts -> variables.
-  const facts = literalOfferFacts(t);
-  for (const f of facts) {
-    const name = /%/.test(f) ? "discount" : /\d{1,2}(st|nd|rd|th)?\s[a-z]/i.test(f) ? "expiry_date" : "amount";
-    t = t.replace(f, numbered ? "{{__NEW__}}" : `{{${name}}}`);
-  }
-  if (numbered) t = renumberPositional(t);
-  // 2) Absolute claims and false urgency.
-  t = t.replace(BANNED_CLAIMS, "").replace(FALSE_URGENCY, "");
-  // 3) Promotional wording in a Utility template.
-  if (opts.category === "Utility") {
-    t = t.replace(/\b(offer|deal|sale)\b/gi, "update").replace(/\bdiscount\b/gi, "benefit").replace(/\b(shop|buy) now\b/gi, "view details").replace(/%\s?off\b/gi, "% benefit");
-  }
-  // 4) Emoji over the cap.
-  const cap = opts.emojiMax ?? (opts.channel === "sms" ? 0 : 3);
-  let seen = 0;
-  t = t.replace(EMOJI_RE, (e) => (++seen > cap ? "" : e));
-  if (opts.channel === "sms") t = gsmSafe(t);
-  // 5) WhatsApp: no variable at the very start or end.
-  if (numbered) {
-    if (/^\s*\{\{\s*\d+\s*\}\}/.test(t)) t = `Hi ${t.trim()}`;
-    if (/\{\{\s*\d+\s*\}\}\s*$/.test(t)) t = `${t.trim()}. Thank you.`;
-  }
-  // 6) Over the limit -> shorter, a few passes.
-  for (let i = 0; i < 3 && t.length > opts.limit; i++) t = shorter(t);
-  return tidy(t);
-}
-
-/** Renumber positional variables in order of appearance ({{__NEW__}} gets a slot too). */
-function renumberPositional(text: string): string {
-  const order: string[] = [];
-  const tokens = text.match(/\{\{\s*(\d+|__NEW__)\s*\}\}/g) ?? [];
-  let fresh = 0;
-  const keyed = tokens.map((tok) => (/__NEW__/.test(tok) ? `new${fresh++}` : tok.replace(/\s+/g, "")));
-  for (const k of keyed) if (!order.includes(k)) order.push(k);
-  let i = 0;
-  return text.replace(/\{\{\s*(\d+|__NEW__)\s*\}\}/g, () => `{{${order.indexOf(keyed[i++]) + 1}}}`);
-}
-
 /** Word-level diff: which words of `next` are new compared with `base` (for highlighting). */
 export function changedWords(base: string, next: string): boolean[] {
   const a = base.split(/\s+/);
@@ -469,9 +423,9 @@ export function copyGuardrails(opts: {
   if (opts.baseVars?.length) {
     const now = variablesIn(text);
     const lost = opts.baseVars.filter((v) => !now.includes(v));
-    if (lost.length) issues.push({ level: "error", text: `This version dropped ${lost.join(", ")}. Variables must be kept; use Fix or pick another version.` });
+    if (lost.length) issues.push({ level: "error", text: `This version dropped ${lost.join(", ")}. Variables must be kept; pick another version.` });
   }
-  if (text.length > limit) issues.push({ level: "error", text: `${text.length}/${limit} characters: over the ${channelName(channel)} limit. Use Shorten.` });
+  if (text.length > limit) issues.push({ level: "error", text: `${text.length}/${limit} characters: over the ${channelName(channel)} limit. Try Improve, Shorter.` });
   const facts = literalOfferFacts(text);
   if (facts.length) issues.push({ level: "warn", text: `Literal offer facts (${facts.join(", ")}): put amounts, percentages and dates in variables so they come from your campaign data, not the copy.` });
   const emojiMax = opts.emojiMax ?? (channel === "sms" ? 0 : 3);

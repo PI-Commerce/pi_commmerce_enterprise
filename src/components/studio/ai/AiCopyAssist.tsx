@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import {
   Sparkles, Wand2, RefreshCw, Check, AlertTriangle, Ban, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
-  Copy, RotateCcw, CornerDownLeft, Loader2, PenLine, Wrench,
+  Copy, RotateCcw, CornerDownLeft, Loader2, PenLine,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { useBrandKit } from "@/lib/studio-brand";
 import {
-  improveCopy, fixCopy, copyGuardrails, variablesIn, changedWords,
+  improveCopy, copyGuardrails, variablesIn, changedWords,
   AI_TONES, AI_IMPROVE_OPS,
   type AiTone, type AiImproveOp, type CopyIssue,
 } from "@/lib/studio-ai";
@@ -28,7 +28,7 @@ type Version = CopySuggestion & {
   id: string;
   /** Where it came from, e.g. "Option 2" or "Shorter, from Option 2". */
   label: string;
-  /** The text it was derived from (Improve / Fix), for change highlighting. */
+  /** The text it was derived from (Improve), for change highlighting. */
   base?: string;
   /** Variables it must keep (those of its base). */
   baseVars?: string[];
@@ -42,7 +42,7 @@ type LastAction =
 const MODEL_LATENCY_MS = 650;
 
 const OP_LABEL: Record<AiImproveOp, string> = {
-  rephrase: "Rephrased", shorter: "Shorter", longer: "Longer", tone: "Tone", gsm: "GSM-7 safe", instruction: "Edited", fix: "Fixed",
+  rephrase: "Rephrased", shorter: "Shorter", longer: "Longer", tone: "Tone", gsm: "GSM-7 safe", instruction: "Edited",
 };
 
 /**
@@ -55,7 +55,7 @@ const OP_LABEL: Record<AiImproveOp, string> = {
  *    instruction. Every action adds a version; nothing is overwritten.
  *
  * The result card pages through versions (‹ ›), highlights what changed,
- * shows length, variables and guardrail issues, and offers Fix issues, Use
+ * shows length, variables and guardrail issues, and offers Use
  * this, Copy, Retry and Restart. Improve never drops variables; if a version
  * would, it is blocked. Each action is a separate on-demand model call.
  */
@@ -138,16 +138,14 @@ export function AiCopyAssist({
     const variant = retries.current;
     const what = op === "tone" ? `${extra?.tone} tone` : op === "instruction" ? `"${extra?.instruction}"` : OP_LABEL[op];
     run(op === "instruction" ? "Applying your instruction" : `Making it ${what.toLowerCase()}`, () => {
-      const body = op === "fix"
-        ? fixCopy({ text: base.text, channel, limit, category, emojiMax })
-        : improveCopy({ text: base.text, op, channel, tone: extra?.tone, brandTone: brand.tone, instruction: extra?.instruction, variant });
+      const body = improveCopy({ text: base.text, op, channel, tone: extra?.tone, brandTone: brand.tone, instruction: extra?.instruction, variant });
       return [{
         id: `v${Date.now()}`,
         title: base.title,
         body,
         varNames: base.varNames,
         base: base.text,
-        baseVars: op === "fix" ? undefined : variablesIn(base.text),
+        baseVars: variablesIn(base.text),
         label: `${op === "tone" ? `${extra?.tone} tone` : OP_LABEL[op]}, from ${base.label}`,
       }];
     });
@@ -175,7 +173,6 @@ export function AiCopyAssist({
     ];
   }, [active, channel, limit, category, emojiMax, extraChecks]);
   const blocking = issues.some((i) => i.level === "error");
-  const fixable = issues.some((i) => !i.text.startsWith("This version dropped"));
   const vars = active ? variablesIn(`${active.title ?? ""} ${active.body}`) : [];
   const improveOps = AI_IMPROVE_OPS.filter((o) => !o.channels || o.channels.includes(channel));
 
@@ -312,11 +309,6 @@ export function AiCopyAssist({
                       </li>
                     ))}
                   </ul>
-                  {fixable && (
-                    <Button size="sm" variant="outline" className="mt-1.5 h-6 gap-1 text-[11px]" onClick={() => improve("fix")} disabled={!!busy}>
-                      <Wrench className="h-3 w-3" /> Fix issues
-                    </Button>
-                  )}
                 </div>
               )}
 
@@ -335,7 +327,7 @@ export function AiCopyAssist({
                 <Button size="sm" variant="ghost" className="h-7 gap-1 text-[11.5px]" onClick={retry} disabled={!last.current}>
                   <RefreshCw className="h-3.5 w-3.5" /> Retry
                 </Button>
-                {blocking && <span className="text-[10.5px] text-destructive">Fix the errors above to use this version.</span>}
+                {blocking && <span className="text-[10.5px] text-destructive">Resolve the errors above (edit, Improve or pick another version) to use this.</span>}
               </div>
             </div>
           ) : null}
