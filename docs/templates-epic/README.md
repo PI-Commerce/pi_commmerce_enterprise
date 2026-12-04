@@ -38,6 +38,8 @@ Sub-stories: create T1.1 to T1.3 as Sub-tasks of PICOM-7681, or as Stories linke
 | Public URLs | Permanent, unguessable, on our domain, never signed; new version on replace | Meta and RCS fetchers cannot authenticate; Google caches media URLs 60 days |
 | Logos | Composited after generation, never generated | Canva, Adobe, Typeface, Pencil, Bannerbear, Braze; trademark excluded from model indemnities |
 | Image models | Nano Banana 2.1 default; GPT Image 2.6 cut-outs and exact sizes; Recraft V4.1 illustration; Firefly Image 5 for indemnity | Research as of Dec 2026 |
+| AI Assist UX | Write new (Generate returns 3 options) and Improve (Rephrase, Shorter, Longer, Change tone, instruction, Fix issues); every action adds a version; variables never dropped; model name never shown to merchants | Sprinklr writing assistant pattern; product decision |
+| AI calls | On demand, nothing pre-generated: one call per Generate (3 options) or Improve action; none when browsing versions | Cost and freshness |
 | Copy models | Claude Haiku 5.5 inline; Claude Sonnet 5.5 drafting | Latency and cost |
 | SMS AI | Drafts only for new templates, with TRAI typed tags; never rewrites a registered template | DLT content match; TRAI direction of 18 Nov 2025 |
 | Media APIs | Upload / get media (media id) not in the first cut | Product decision |

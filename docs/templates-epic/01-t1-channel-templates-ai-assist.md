@@ -61,7 +61,7 @@ R-11: A pasted URL must be HTTPS and end in an allowed extension; the preview ac
 Preview (live, inline):
 R-12: The phone preview renders the real attached media (image as cropped by the channel, video poster, document chip) and the body with sample values filled in.
 R-13: Under every preview, "Links in this message" lists each link exactly as the recipient gets it (dynamic parts filled with the sample), its host, HTTPS status, how the channel opens it, click tracking, and any problem (missing sample, over-length, public shortener, not whitelisted).
-R-14 (non-functional): Preview, checklist and links panel update within 100 ms of an edit on a mid-tier laptop; an AI suggestion returns within 3 seconds at p95.
+R-14 (non-functional): Preview, checklist and links panel update within 100 ms of an edit on a mid-tier laptop; AI output starts streaming within 1 second and completes within 3 seconds at p95.
 
 ## Acceptance criteria
 
@@ -189,7 +189,9 @@ The full, sourced tables are in the attached `channel-media-specs.md`. Summary o
 ## Design and references
 
 - [Attach: Templates with Channel Templates selected, WhatsApp tab]
-- [Attach: AI Assist suggestion with issues]
+- [Attach: AI Assist Write new with 3 options (1 / 3)]
+- [Attach: AI Assist Improve: a Shorter version with changes highlighted]
+- [Attach: AI Assist result card with an issue and Fix issues]
 - [Attach: Media picker with a blocked and a warned asset]
 - [Attach: Spec checklist and Links in this message]
 - Attachment: channel-media-specs.md
