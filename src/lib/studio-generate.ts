@@ -266,9 +266,8 @@ export const PALETTE_ROLES = ["primary / background", "secondary", "accent", "ac
  * [HARD CONSTRAINTS]). Style, composition margins and hard constraints are our
  * fixed platform prompt. With the brand kit on it adds the brand name, each
  * palette hex with its role and the logo safe zone; tone is never used (it is
- * for copy). The merchant's own words stay the subject. The same function powers the Brand kit
- * page's "prompt reference", so what the page says and what the model receives
- * can't drift apart.
+ * for copy). The merchant's own words stay the subject. Not shown in the UI: the
+ * template is written out in the Brand kit story (T3) and must match this.
  */
 export function buildImagePrompt(opts: {
   prompt: string;
@@ -277,7 +276,8 @@ export function buildImagePrompt(opts: {
   format: Pick<GenFormat, "label" | "aspect" | "width" | "height">;
 }): { prompt: string; negative: string } {
   const { brand, useBrand, format } = opts;
-  const subject = opts.prompt.trim() || "an on-brand marketing background";
+  // The description is data, not instructions: strip [SECTION] markers and cap it.
+  const subject = opts.prompt.replace(/\[[^\]]*\]/g, " ").replace(/\s+/g, " ").trim().slice(0, 300) || "an on-brand marketing background";
   const lines = [
     `[PURPOSE] ${format.aspect} marketing background for a ${format.label} (${format.width}x${format.height}px)${useBrand ? ` for the brand "${brand.brandName}"` : ""}.`,
     `[SUBJECT] ${subject}. Keep important objects at least 8% from every edge; the channel may crop.`,
@@ -294,7 +294,7 @@ export function buildImagePrompt(opts: {
     lines.push("[PALETTE] Neutral, muted tones; no brand colours.");
   }
   lines.push(
-    `[HARD CONSTRAINTS] No ${BASE_NEGATIVES.slice(0, 12).join(", ")}. Do not draw any logo. Offer copy and prices live in the message, never in the image.`,
+    `[HARD CONSTRAINTS] No ${BASE_NEGATIVES.slice(0, 13).join(", ")}. Do not draw any logo. Offer copy and prices live in the message, never in the image.`,
   );
   return { prompt: lines.join("\n"), negative: BASE_NEGATIVES.join(", ") };
 }

@@ -175,6 +175,7 @@ export function AssetGeneratePanel({
             if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); run(); }
           }}
           placeholder="e.g. Festive Diwali sale banner with warm lights"
+          maxLength={300}
           rows={2}
           className="resize-none text-sm"
         />

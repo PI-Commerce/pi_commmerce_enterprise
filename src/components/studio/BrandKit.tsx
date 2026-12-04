@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   Save, RotateCcw, Plus, X, Palette as PaletteIcon, Type, MessageSquareText, Image as ImageIcon,
-  ShieldCheck, Copy, Ban,
+  ShieldCheck,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -18,7 +18,7 @@ import {
   BRAND_TONES, LOGO_PLACEMENTS,
   type BrandKit as BrandKitType,
 } from "@/lib/studio-brand";
-import { buildCandidateSvg, buildImagePrompt, GEN_FORMATS, PALETTE_ROLES } from "@/lib/studio-generate";
+import { buildCandidateSvg, GEN_FORMATS, PALETTE_ROLES } from "@/lib/studio-generate";
 import { logStudioEvent } from "@/lib/studio-audit";
 
 /** Preview scenes so the live tiles show how the kit reads across channel formats. */
@@ -32,9 +32,9 @@ const PREVIEW_SCENES = [
  * Templates → Brand kit. Three things the merchant owns: logo, colours and tone.
  * Logo and colours govern on-brand image generation; tone is the "Brand voice"
  * of AI copy. Everything else in an image prompt (style, composition, hard
- * constraints) is our fixed platform prompt. The page states exactly what the
- * kit does when On-brand is on and shows the prompt it produces. Which image
- * model runs is internal (not shown here).
+ * constraints) is our fixed platform prompt. The page states in plain words what
+ * the kit does when On-brand is on. The prompt and the image model are internal
+ * (specified in the Brand kit story, not shown here).
  *
  * Edits live in a local draft so previews update as you type; **Save** commits
  * the draft (only a saved kit feeds generation), **Discard changes** reverts to it.
@@ -43,8 +43,6 @@ export function BrandKit() {
   const saved = useBrandKit();
   const [draft, setDraft] = useState<BrandKitType>(saved);
   const [hexDraft, setHexDraft] = useState("#");
-  const [refBrief, setRefBrief] = useState("Festive Diwali offer on bill payments");
-  const [refFormatId, setRefFormatId] = useState("wa_header");
 
   const dirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(saved), [draft, saved]);
   const patch = (p: Partial<BrandKitType>) => setDraft((d) => ({ ...d, ...p }));
@@ -92,8 +90,6 @@ export function BrandKit() {
   /** Throw away unsaved edits and go back to the saved kit. */
   const discard = () => setDraft(saved);
 
-  const refFormat = GEN_FORMATS.find((f) => f.id === refFormatId) ?? GEN_FORMATS[0];
-  const reference = buildImagePrompt({ prompt: refBrief, brand: draft, useBrand: true, format: refFormat });
 
   return (
     <div className="flex h-full min-h-0 flex-col px-8 pb-6">
@@ -245,27 +241,6 @@ export function BrandKit() {
             <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-[11px] text-muted-foreground">
               Off: neutral palette and no logo; the platform rules still apply. Only a <span className="font-medium text-foreground">saved</span> kit is used; unsaved edits never reach generation.
             </p>
-          </Section>
-
-          {/* Prompt reference */}
-          <Section icon={Copy} title="Prompt reference" hint="The exact prompt this kit produces. Use it as the reference for how to brief the logo and colours.">
-            <div className="flex flex-wrap gap-2">
-              <Input value={refBrief} onChange={(e) => setRefBrief(e.target.value)} className="h-8 min-w-40 flex-1 text-[12px]" />
-              <Select value={refFormatId} onValueChange={setRefFormatId}>
-                <SelectTrigger className="h-8 w-44 text-[12px]"><SelectValue /></SelectTrigger>
-                <SelectContent>{GEN_FORMATS.map((f) => <SelectItem key={f.id} value={f.id}>{f.label}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-            <pre className="max-h-56 overflow-y-auto whitespace-pre-wrap rounded-md border border-border bg-background p-2.5 font-mono text-[10.5px] leading-relaxed text-muted-foreground">{reference.prompt}</pre>
-            <p className="flex items-start gap-1 text-[10.5px] text-muted-foreground"><Ban className="mt-px h-3 w-3 shrink-0" /> <span><span className="font-medium text-foreground">Negative:</span> {reference.negative}</span></p>
-            <Button
-              variant="outline"
-              size="sm"
-              className="h-7 gap-1 text-[11px]"
-              onClick={() => navigator.clipboard?.writeText(`${reference.prompt}\n\nNegative: ${reference.negative}`).then(() => toast.success("Prompt copied"))}
-            >
-              <Copy className="h-3 w-3" /> Copy prompt
-            </Button>
           </Section>
         </div>
       </div>
