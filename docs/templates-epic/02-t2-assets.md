@@ -39,8 +39,8 @@ Out:
 ## Requirements
 
 Library and cards:
-R-1: Stats strip: All assets, Images, Videos, Documents (active assets only), Needs attention (expiring soon and recently expired counts, click to filter) and Storage (used of quota with a bar).
-R-2: Filters that combine: search (name, tag, owner), Type, Tag (existing tags with counts), Owner, Fits (Any, WhatsApp, RCS) and Status (All active, Expiring soon, Recently expired). Clear filters is one click; empty states distinguish "no assets yet" from "no assets match your filters".
+R-1: Stats strip: All assets, Images, Videos, Documents (active assets) and Storage (used of quota with a bar).
+R-2: Filters that combine: search (name, tag, owner), Type, Tag (existing tags with counts), Owner and Fits (Any, WhatsApp, RCS). Clear filters is one click; empty states distinguish "no assets yet" from "no assets match your filters".
 R-3: Each card shows a real thumbnail (or kind icon), kind badge, AI badge when generated, an "Expires in N days" badge inside 14 days, size, dimensions, duration, channel fit chips (WhatsApp, RCS) with the reason on hover when it does not fit, tags (click to filter), the public URL (click to copy), valid-until, owner, created date and, when added outside Assets, "via <surface>".
 R-4: Card actions: Copy public link, Extend / Renew for 12 months, Delete. Delete asks for confirmation and explains the link keeps serving for 30 days.
 
@@ -49,8 +49,8 @@ R-5: Every asset gets a permanent, unguessable public HTTPS URL on our own domai
 
 Validity (expiry):
 R-6: Valid-until is a date picker bounded to tomorrow and today plus 24 months, with presets 30 days, 90 days, 6 months, 12 months. New uploads and generations default to 12 months.
-R-7: Owners are warned 14 days and 3 days before expiry; the asset shows "Expires in N days" inside 14 days.
-R-8: On its valid-until date the asset leaves the library: it no longer appears in Assets or in any picker. For 30 days it is listed only under Status = Recently expired, where the owner can Renew it, and its public URL keeps serving so templates and sends already using it do not break; after 30 days it is deleted. Templates that use an expired asset show a warning to replace it (T1).
+R-7: Owners are warned 14 days and 3 days before expiry; the card shows an "Expires in N days" badge inside 14 days; Extend (card menu) sets a new valid-until date, up to the 24-month maximum.
+R-8: On its valid-until date the asset leaves the library: it no longer appears in Assets or in any picker. Its public URL keeps serving for 30 days so templates and sends already using it do not break, then the file is deleted. Templates that use an expired asset show a warning to replace it (T1). To use the creative again, the merchant uploads it again.
 R-9: Provider media clocks (Meta media id 30 days, Google RCS cache 60 days) are internal and refreshed automatically; they are never shown as expiry.
 
 Storage:
@@ -87,11 +87,11 @@ Given I open Upload
 Then valid-until defaults to 12 months from today
 And dates beyond 24 months cannot be chosen
 
-AC-5 (verifies R-7, R-8): Expired asset leaves the library
-Given an asset whose valid-until has passed
-Then it is not in the Assets grid or in any media picker
-And it is listed under Status = Recently expired with "Expired <date>, link works until <date + 30 days>"
-And Renew for 12 months returns it to the library
+AC-5 (verifies R-7, R-8): Expiring and expired assets
+Given an asset that expires in 4 days
+Then its card shows "Expires in 4 days" and Extend in the card menu sets a new valid-until date
+And once its valid-until date has passed, it is no longer in the Assets grid or in any media picker
+And a template already using it shows a warning that its link works only until <date + 30 days>
 
 AC-6 (verifies R-10, R-11, negative): Quota
 Given storage is at 100%
@@ -118,7 +118,7 @@ And cancelling keeps the asset
 
 Rules:
 - Public asset URLs are never signed or time-limited.
-- Expired assets leave the library at once; they are renewable for 30 days, then deleted.
+- Expired assets leave the library at once; their link serves for 30 more days, then the file is deleted.
 - Quota never blocks sending.
 
 ## Dependencies and assumptions
@@ -128,7 +128,7 @@ Rules:
 
 ## Design and references
 
-- [Attach: Assets with Needs attention and Storage]
+- [Attach: Assets with stats and Storage]
 - [Attach: asset card with channel chips, public link and status]
 - [Attach: Upload dialog with rejected file, channel fit and tag dropdown]
 ````
