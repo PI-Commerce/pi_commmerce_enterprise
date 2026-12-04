@@ -1,9 +1,9 @@
-# PICOM-7683 (edit: replace Summary and Description) - T4: Brand kit section
+# PICOM-7683 (edit: replace Summary and Description) - T3: Brand kit section
 
 ### Summary
 
 ```
-T4: Templates: Brand kit section
+T3: Templates: Brand kit section
 ```
 
 ### Description
@@ -27,7 +27,7 @@ Research shaped the rules:
 In:
 - Brand kit editor fields: identity, logo (file, placement, size), palette with roles, imagery style, tone, fonts, style keywords, never include.
 - Governance explainer, live preview, prompt reference, recommended models.
-- How On-brand applies the saved kit in generation (T3) and Brand voice in AI copy (T2).
+- How On-brand applies the saved kit in generation (T2) and Brand voice in AI copy (T1).
 - Image generation through one model adapter (recommended models below) and the post-generation checks (text and logo detection, colour difference).
 
 Out:
@@ -95,7 +95,7 @@ Rules:
 
 ## Dependencies and assumptions
 
-- Feeds T3 (generation) and T2 (Brand voice).
+- Feeds T2 (generation) and T1 (Brand voice).
 - Model recommendations are as of Dec 2026 and are reviewed each quarter.
 
 ## Design and references

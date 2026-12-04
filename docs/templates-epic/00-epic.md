@@ -33,13 +33,13 @@ Templates stays a single item in the sidebar. The page gets four sections, in th
 
 | #    | Story                                                    | Type           | Phase   |
 |------|----------------------------------------------------------|----------------|---------|
-| T2   | Channel Templates + AI Assist                            | New capability | Phase 1 |
-| T2.1 | WhatsApp AI Assist (sub-story of T2)                     | New capability | Phase 1 |
-| T2.2 | RCS AI Assist (sub-story of T2)                          | New capability | Phase 1 |
-| T2.3 | SMS AI Assist (sub-story of T2)                          | New capability | Phase 1 |
-| T3   | Assets section                                           | New capability | Phase 1 |
-| T4   | Brand kit section                                        | New capability | Phase 1 |
-| T1   | Explore section                                          | New capability | Phase 1 |
+| T1   | Channel Templates + AI Assist                            | New capability | Phase 1 |
+| T1.1 | WhatsApp AI Assist (sub-story of T1)                     | New capability | Phase 1 |
+| T1.2 | RCS AI Assist (sub-story of T1)                          | New capability | Phase 1 |
+| T1.3 | SMS AI Assist (sub-story of T1)                          | New capability | Phase 1 |
+| T2   | Assets section                                           | New capability | Phase 1 |
+| T3   | Brand kit section                                        | New capability | Phase 1 |
+| T4   | Explore section                                          | New capability | Phase 1 |
 | T5   | Sanity check: template and media parity across surfaces  | Migration      | Phase 1 |
 
 ## Out of scope for the first cut

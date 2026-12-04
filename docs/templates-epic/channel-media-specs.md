@@ -1,6 +1,6 @@
 # Channel media and content specs (WhatsApp, RCS, SMS)
 
-Reference for the Templates epic. Attach to T2 (Channel Templates + AI Assist), T2.1 to T2.3, T3 (Assets) and T5 (Sanity check). Keep every value in one spec definition that the UI, the validation and the AI guardrails all read, so they can never disagree. Research date: Dec 2026.
+Reference for the Templates epic. Attach to T1 (Channel Templates + AI Assist), T1.1 to T1.3, T2 (Assets) and T5 (Sanity check). Keep every value in one spec definition that the UI, the validation and the AI guardrails all read, so they can never disagree. Research date: Dec 2026.
 
 Legend for the Source column: Meta = Meta WhatsApp Cloud API docs; Google = Google RCS Business Messaging docs; Agg = Indian RCS aggregators (Infobip, Gupshup, MSG91, Kaleyra); TRAI = TRAI DLT directions; Product = rule this product enforces (PICOM-4728 for RCS providers); BSP = WhatsApp BSP guidance (Braze, 360dialog, Gupshup).
 

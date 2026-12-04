@@ -1,9 +1,9 @@
-# PICOM-7682 (edit: replace Summary and Description) - T3: Assets section
+# PICOM-7682 (edit: replace Summary and Description) - T2: Assets section
 
 ### Summary
 
 ```
-T3: Templates: Assets section
+T2: Templates: Assets section
 ```
 
 ### Description
@@ -34,7 +34,7 @@ In:
 Out:
 - Media upload / get APIs returning a media id (Phase 2).
 - Folders and asset rename (later).
-- Brand kit contents (T4); builder media field (T2).
+- Brand kit contents (T3); builder media field (T1).
 
 ## Requirements
 
@@ -62,7 +62,7 @@ R-12: Tag input shows a dropdown of existing tags with usage counts, filtered as
 
 Upload and generation:
 R-13: Upload is channel-agnostic: accepts JPG, JPEG, PNG, GIF up to 5 MB; MP4, MPEG, WebM up to 16 MB; PDF up to 100 MB (the largest cap any channel accepts). Anything else is rejected with the reason and the allowed formats. Image and video dimensions (and video duration) are read; each file shows its channel fit before upload.
-R-14: Generate asks for the channel format first (WhatsApp header 1.91:1, Square 1:1, RCS 2:1, 3:1, 3:4), then the description; On-brand applies the saved Brand kit (T4). Only the picked candidate is saved, as an AI asset with its prompt. Quota: 100 generations per tenant per month, 4 candidates each.
+R-14: Generate asks for the channel format first (WhatsApp header 1.91:1, Square 1:1, RCS 2:1, 3:1, 3:4), then the description; On-brand applies the saved Brand kit (T3). Only the picked candidate is saved, as an AI asset with its prompt. Quota: 100 generations per tenant per month, 4 candidates each.
 R-15: Media uploaded or generated anywhere in the product (Channel Templates, Journeys, Broadcasts, WhatsApp Flows) lands in this library with its origin.
 R-16 (non-functional): Filtering updates the grid within 100 ms for up to a few thousand assets.
 
@@ -123,7 +123,7 @@ Rules:
 
 ## Dependencies and assumptions
 
-- T2 (pick-time checks use the same specs), T4 (On-brand generation), T5 (other surfaces write here).
+- T1 (pick-time checks use the same specs), T3 (On-brand generation), T5 (other surfaces write here).
 - Quota tiers by plan are confirmed by billing; 10 GB is the paid default.
 
 ## Design and references

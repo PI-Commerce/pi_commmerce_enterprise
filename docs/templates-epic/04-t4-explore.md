@@ -1,11 +1,11 @@
-# PICOM-7680 (edit: replace Summary and Description) - T1: Explore section
+# PICOM-7680 (edit: replace Summary and Description) - T4: Explore section
 
 > Jira action: edit PICOM-7680 (Summary and Description) and attach every file under `flows/` (start with `flows/README.md`).
 
 ### Summary
 
 ```
-T1: Templates: Explore section
+T4: Templates: Explore section
 ```
 
 ### Description
@@ -90,7 +90,7 @@ Rules:
 
 ## Dependencies and assumptions
 
-- Templates shell (epic); T2 (Channel Templates builders as the template handoff target); campaign and agent builders.
+- Templates shell (epic); T1 (Channel Templates builders as the template handoff target); campaign and agent builders.
 - The catalog content is seeded and maintained outside this story.
 
 ## Design and references

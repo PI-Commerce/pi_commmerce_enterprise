@@ -109,7 +109,7 @@ Rules:
 
 ## Dependencies and assumptions
 
-- T2 (media field, header media saved on templates, channel media rules), T3 (library and public URLs).
+- T1 (media field, header media saved on templates, channel media rules), T2 (library and public URLs).
 - Inbox remains read-only; a composer is a separate, later story.
 
 ## Design and references

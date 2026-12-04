@@ -9,21 +9,21 @@ Audience: developers. Everything here is new feature development on the Template
 | Doc | Jira | Action | Summary |
 |---|---|---|---|
 | [00-epic.md](00-epic.md) | epic filed earlier (child of PICOM-4756) | Edit Summary and Description | Templates: AI Assist, shared Assets, Brand kit and Explore |
-| [01-t2-channel-templates-ai-assist.md](01-t2-channel-templates-ai-assist.md) | PICOM-7681 | Edit Summary and Description; attach channel-media-specs.md | T2: Templates: Channel Templates + AI Assist |
-| [01a-t2.1-whatsapp-ai-assist.md](01a-t2.1-whatsapp-ai-assist.md) | new, child of PICOM-7681 | Create | T2.1: WhatsApp AI Assist in the WhatsApp template builder |
-| [01b-t2.2-rcs-ai-assist.md](01b-t2.2-rcs-ai-assist.md) | new, child of PICOM-7681 | Create | T2.2: RCS AI Assist in the RCS template builder |
-| [01c-t2.3-sms-ai-assist.md](01c-t2.3-sms-ai-assist.md) | new, child of PICOM-7681 | Create | T2.3: SMS AI Assist in the SMS (DLT) template builder |
-| [02-t3-assets.md](02-t3-assets.md) | PICOM-7682 | Edit Summary and Description; attach channel-media-specs.md | T3: Templates: Assets section |
-| [03-t4-brand-kit.md](03-t4-brand-kit.md) | PICOM-7683 | Edit Summary and Description | T4: Templates: Brand kit section |
-| [04-t1-explore.md](04-t1-explore.md) | PICOM-7680 | Edit Summary and Description; attach flows/ | T1: Templates: Explore section |
+| [01-t1-channel-templates-ai-assist.md](01-t1-channel-templates-ai-assist.md) | PICOM-7681 | Edit Summary and Description; attach channel-media-specs.md | T1: Templates: Channel Templates + AI Assist |
+| [01a-t1.1-whatsapp-ai-assist.md](01a-t1.1-whatsapp-ai-assist.md) | new, child of PICOM-7681 | Create | T1.1: WhatsApp AI Assist in the WhatsApp template builder |
+| [01b-t1.2-rcs-ai-assist.md](01b-t1.2-rcs-ai-assist.md) | new, child of PICOM-7681 | Create | T1.2: RCS AI Assist in the RCS template builder |
+| [01c-t1.3-sms-ai-assist.md](01c-t1.3-sms-ai-assist.md) | new, child of PICOM-7681 | Create | T1.3: SMS AI Assist in the SMS (DLT) template builder |
+| [02-t2-assets.md](02-t2-assets.md) | PICOM-7682 | Edit Summary and Description; attach channel-media-specs.md | T2: Templates: Assets section |
+| [03-t3-brand-kit.md](03-t3-brand-kit.md) | PICOM-7683 | Edit Summary and Description | T3: Templates: Brand kit section |
+| [04-t4-explore.md](04-t4-explore.md) | PICOM-7680 | Edit Summary and Description; attach flows/ | T4: Templates: Explore section |
 | [05-t5-sanity-check.md](05-t5-sanity-check.md) | PICOM-7684 | Repurpose: replace Summary and Description; attach channel-media-specs.md | T5: Templates: sanity check for template and media parity |
 
-Sub-stories: create T2.1 to T2.3 as Sub-tasks of PICOM-7681, or as Stories linked to it if the project does not allow sub-tasks on stories. Story ids T1 to T5 stay with their filed keys.
+Sub-stories: create T1.1 to T1.3 as Sub-tasks of PICOM-7681, or as Stories linked to it if the project does not allow sub-tasks on stories. T labels follow the order of the Templates sections (T1 Channel Templates, T2 Assets, T3 Brand kit, T4 Explore, T5 Sanity check); each story keeps its filed Jira key, so the labels no longer follow key order.
 
 ## Attachments
 
-- [channel-media-specs.md](channel-media-specs.md): the exhaustive WhatsApp, RCS and SMS media and content spec, with sources. Attach to T2, T2.1 to T2.3, T3 and T5.
-- [flows/](flows/README.md): one flow and structure doc per Explore starting point (12 workflows, 6 WhatsApp, 4 RCS, 4 agents). Attach to T1.
+- [channel-media-specs.md](channel-media-specs.md): the exhaustive WhatsApp, RCS and SMS media and content spec, with sources. Attach to T1, T1.1 to T1.3, T2 and T5.
+- [flows/](flows/README.md): one flow and structure doc per Explore starting point (12 workflows, 6 WhatsApp, 4 RCS, 4 agents). Attach to T4.
 
 ## Decisions captured in these stories
 

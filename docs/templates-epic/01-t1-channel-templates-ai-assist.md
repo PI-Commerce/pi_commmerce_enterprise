@@ -1,11 +1,11 @@
-# PICOM-7681 (edit: replace Summary and Description) - T2: Channel Templates + AI Assist
+# PICOM-7681 (edit: replace Summary and Description) - T1: Channel Templates + AI Assist
 
-> Jira action: edit PICOM-7681 in place. Then create T2.1, T2.2 and T2.3 as its children (Sub-task, or Story linked to T2 if your project does not allow sub-tasks on stories). Attach `channel-media-specs.md`.
+> Jira action: edit PICOM-7681 in place. Then create T1.1, T1.2 and T1.3 as its children (Sub-task, or Story linked to T1 if your project does not allow sub-tasks on stories). Attach `channel-media-specs.md`.
 
 ### Summary
 
 ```
-T2: Templates: Channel Templates + AI Assist
+T1: Templates: Channel Templates + AI Assist
 ```
 
 ### Description
@@ -19,7 +19,7 @@ As a merchant, I want the template manager I already use for WhatsApp, SMS and R
 
 Today, the Templates section is the template manager: WhatsApp, SMS and RCS tabs, the WABA workspace selector on WhatsApp, channel-specific lists with search and date filters, full-page builders with a phone preview, SMS bulk upload and Get cURL. Writing copy is fully manual. Media is uploaded per template with only a format hint: there is no shared library, no check against each channel's size and shape limits, and the preview does not show the real media or the resolved links.
 
-This story makes today's template manager the first section of Templates, called Channel Templates, unchanged, and adds AI Assist inside each builder. The AI Assist concept is the same in every channel; how it applies to each builder is delivered in T2.1 (WhatsApp), T2.2 (RCS) and T2.3 (SMS).
+This story makes today's template manager the first section of Templates, called Channel Templates, unchanged, and adds AI Assist inside each builder. The AI Assist concept is the same in every channel; how it applies to each builder is delivered in T1.1 (WhatsApp), T1.2 (RCS) and T1.3 (SMS).
 
 > Why: merchants already know these builders. The value we add is AI that respects each channel's rules, and media that can never be rejected for format or size.
 
@@ -31,9 +31,9 @@ In:
 - The media validation model and the channel media spec (the reference below and the attached `channel-media-specs.md`).
 
 Out:
-- The per-channel application of AI Assist (T2.1, T2.2, T2.3).
-- The media library itself: upload, expiry, quota, tags (T3).
-- What the Brand kit contains and how it is edited (T4).
+- The per-channel application of AI Assist (T1.1, T1.2, T1.3).
+- The media library itself: upload, expiry, quota, tags (T2).
+- What the Brand kit contains and how it is edited (T3).
 - Template and media parity on Journeys, Broadcasts, WhatsApp Flows and Inbox (T5).
 - Media upload / get APIs returning a media id (Phase 2).
 - WhatsApp Carousel (later story).
@@ -45,7 +45,7 @@ Channel Templates:
 R-1: Channel Templates is the first and default section of Templates. It renders today's template manager unchanged: WhatsApp, SMS and RCS tabs with live counts; the WABA selector on WhatsApp; the "WhatsApp is not connected" state when there is no WABA; the same columns, search, date filters, pagination and row menus (Edit, Clone, Get cURL, Delete).
 R-2: The builders keep today's full-page layout (top bar with back link, scrolling form, pinned preview, action footer), fields and validation. The additions below are the only changes.
 
-AI Assist (common concept, applied per channel in T2.1 to T2.3):
+AI Assist (common concept, applied per channel in T1.1 to T1.3):
 R-3: Each builder shows an "AI Assist" panel next to the main copy field with: a brief input, a tone (default "Brand voice", taken from the saved Brand kit; or Friendly, Professional, Urgent, Playful), Generate, and refine chips (Shorten, Expand, Friendlier, More formal, plus channel extras).
 R-4: AI output is always a suggestion first. It shows the text with variables highlighted, the character count against the field limit, the variables it uses and every guardrail issue. The merchant chooses Use this, Regenerate or Discard. Nothing is written into the template without Use this.
 R-5: Guardrails run in code on every suggestion: channel character limit; offer facts (amounts, percentages, dates, codes) only through variables, never invented literals; per-channel emoji policy; no absolute claims (guaranteed, risk-free); no false urgency without a real deadline variable (India CCPA dark-pattern guidelines). Errors block Use this; warnings explain.
@@ -54,7 +54,7 @@ R-6: Models: inline assist uses Claude Haiku 5.5 (`claude-haiku-5-5`, low effort
 Media (common model):
 R-7: Every media slot in a builder offers four ways in: Choose from Assets, Upload, Generate with AI (images), Use a URL. All four follow the same slot rules.
 R-8: Hard block at pick time: an asset that breaks the slot's format, size or max-edge rule, or is past its valid-until date, is shown disabled with the exact reason (for example "4.3 MB is over the 2 MB limit for RCS card image (JIO)"). Aspect ratio and resolution issues are warnings and remain pickable.
-R-9: Uploads from a builder are validated against the slot first, then saved to Assets (T3) with this section as their origin. Generation from a builder only offers presets sized for the slot.
+R-9: Uploads from a builder are validated against the slot first, then saved to Assets (T2) with this section as their origin. Generation from a builder only offers presets sized for the slot.
 R-10: Once attached, the field shows a spec checklist (format, size against the cap, dimensions and ratio against the recommendation, longest edge) and the public URL that the channel will fetch, with copy.
 R-11: A pasted URL must be HTTPS and end in an allowed extension; the preview actually loads it and reports "Loads and renders" or the failure reason. Size for URL media is checked by the channel at fetch time and the field says so.
 
@@ -159,8 +159,8 @@ The full, sourced tables are in the attached `channel-media-specs.md`. Summary o
 ## Dependencies and assumptions
 
 - Templates sections shell (epic).
-- T3 provides the library, upload, public URLs and generation; T4 provides the Brand kit the tone and generation read.
-- T2.1, T2.2 and T2.3 apply this concept to each builder.
+- T2 provides the library, upload, public URLs and generation; T3 provides the Brand kit the tone and generation read.
+- T1.1, T1.2 and T1.3 apply this concept to each builder.
 - Claude models are reached through the platform's LLM gateway.
 
 ## Design and references
