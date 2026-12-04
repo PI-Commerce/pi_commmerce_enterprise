@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import {
   Save, RotateCcw, Plus, X, Palette as PaletteIcon, Type, Sparkles, Tag as TagIcon, Image as ImageIcon,
-  ShieldCheck, Cpu, Copy, Ban,
+  ShieldCheck, Copy, Ban,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -14,12 +14,11 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { Dropzone } from "@/components/studio/Dropzone";
 import {
-  useBrandKit, setBrandKit, resetBrandKit, SEED_BRAND,
-  BRAND_FONTS, BRAND_TONES, LOGO_PLACEMENTS, IMAGERY_MODES, IMAGE_MODEL_RECS, INDEMNITY_MODEL_REC,
+  useBrandKit, setBrandKit,
+  BRAND_TONES, LOGO_PLACEMENTS, IMAGERY_MODES,
   type BrandKit as BrandKitType,
 } from "@/lib/studio-brand";
 import { buildCandidateSvg, buildImagePrompt, GEN_FORMATS, PALETTE_ROLES } from "@/lib/studio-generate";
-import { COPY_MODELS } from "@/lib/studio-ai";
 import { logStudioEvent } from "@/lib/studio-audit";
 
 /** Preview scenes so the live tiles show how the kit reads across channel formats. */
@@ -32,11 +31,11 @@ const PREVIEW_SCENES = [
 /**
  * Templates → Brand kit. The brand context that governs on-brand AI generation
  * (and the "Brand voice" of AI copy). The page states, in plain terms, exactly
- * what the kit does to a generation when the On-brand toggle is on, shows the
- * real prompt it produces, and names the recommended models.
+ * what the kit does to a generation when the On-brand toggle is on and shows the
+ * real prompt it produces. Which image model runs is internal (not shown here).
  *
  * Edits live in a local draft so previews update as you type; **Save** commits
- * the draft (only a saved kit feeds generation), **Reset** restores the seed.
+ * the draft (only a saved kit feeds generation), **Discard changes** reverts to it.
  */
 export function BrandKit() {
   const saved = useBrandKit();
@@ -73,7 +72,20 @@ export function BrandKit() {
     if (!f) return;
     if (!/image\/(png|svg\+xml)/.test(f.type)) { toast.error("Use a transparent PNG or an SVG logo."); return; }
     const reader = new FileReader();
-    reader.onload = () => patch({ logoUrl: String(reader.result) });
+    reader.onload = () => {
+      const dataUrl = String(reader.result);
+      if (f.type === "image/svg+xml") { patch({ logoUrl: dataUrl }); return; }
+      // A PNG logo must be at least 512 px on its longest side so it stays sharp when composited.
+      const img = new Image();
+      img.onload = () => {
+        if (Math.max(img.naturalWidth, img.naturalHeight) < 512) {
+          toast.error("Logo is too small", { description: `${img.naturalWidth}×${img.naturalHeight} px. Use a PNG at least 512 px on its longest side, or an SVG.` });
+          return;
+        }
+        patch({ logoUrl: dataUrl });
+      };
+      img.src = dataUrl;
+    };
     reader.readAsDataURL(f);
   };
 
@@ -83,15 +95,11 @@ export function BrandKit() {
     toast.success("Brand kit saved", { description: "New generations and AI copy use this kit." });
   };
 
-  const reset = () => {
-    resetBrandKit();
-    setDraft(SEED_BRAND);
-    toast.success("Brand kit reset to default");
-  };
+  /** Throw away unsaved edits and go back to the saved kit. */
+  const discard = () => setDraft(saved);
 
   const refFormat = GEN_FORMATS.find((f) => f.id === refFormatId) ?? GEN_FORMATS[0];
   const reference = buildImagePrompt({ prompt: refBrief, brand: draft, useBrand: true, format: refFormat });
-  const modelRec = IMAGE_MODEL_RECS[draft.imageryMode];
 
   return (
     <div className="flex h-full min-h-0 flex-col px-8 pb-6">
@@ -102,8 +110,8 @@ export function BrandKit() {
           {dirty && <span className="ml-2 text-amber-600 dark:text-amber-400">Unsaved changes (not applied until saved)</span>}
         </p>
         <div className="flex shrink-0 items-center gap-2">
-          <Button variant="outline" size="sm" className="h-9 gap-1.5 text-xs" onClick={reset}>
-            <RotateCcw className="h-3.5 w-3.5" /> Reset
+          <Button variant="outline" size="sm" className="h-9 gap-1.5 text-xs" onClick={discard} disabled={!dirty}>
+            <RotateCcw className="h-3.5 w-3.5" /> Discard changes
           </Button>
           <Button size="sm" className="h-9 gap-1.5 text-xs" onClick={save} disabled={!dirty}>
             <Save className="h-3.5 w-3.5" /> Save kit
@@ -220,30 +228,14 @@ export function BrandKit() {
                 ))}
               </div>
             </FieldLabel>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <FieldLabel label="Tone of voice (also AI copy's Brand voice)">
-                <Select value={draft.tone} onValueChange={(v) => patch({ tone: v })}>
-                  <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    {BRAND_TONES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-              </FieldLabel>
-              <div className="grid grid-cols-2 gap-2">
-                <FieldLabel label="Heading font">
-                  <Select value={draft.fonts.heading} onValueChange={(v) => patch({ fonts: { ...draft.fonts, heading: v } })}>
-                    <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-                    <SelectContent>{BRAND_FONTS.map((f) => <SelectItem key={f} value={f}>{f}</SelectItem>)}</SelectContent>
-                  </Select>
-                </FieldLabel>
-                <FieldLabel label="Body font">
-                  <Select value={draft.fonts.body} onValueChange={(v) => patch({ fonts: { ...draft.fonts, body: v } })}>
-                    <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-                    <SelectContent>{BRAND_FONTS.map((f) => <SelectItem key={f} value={f}>{f}</SelectItem>)}</SelectContent>
-                  </Select>
-                </FieldLabel>
-              </div>
-            </div>
+            <FieldLabel label="Tone of voice (also AI copy's Brand voice)">
+              <Select value={draft.tone} onValueChange={(v) => patch({ tone: v })}>
+                <SelectTrigger className="h-9 text-sm sm:w-1/2"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {BRAND_TONES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </FieldLabel>
             <FieldLabel label="Style keywords">
               <ChipInput
                 values={draft.styleKeywords}
@@ -295,10 +287,9 @@ export function BrandKit() {
             <ul className="space-y-1.5 text-[11.5px]">
               <GovRow k="Palette" v={`Each colour is written into the prompt with its role (${draft.palette.slice(0, 2).join(" primary, ")} …) and only these may be dominant. Exact brand hex is guaranteed only where we draw it ourselves (backdrops for cut-outs, overlays).`} />
               <GovRow k="Logo" v={`Never sent to the model. Composited after generation, ${LOGO_PLACEMENTS.find((p) => p.value === draft.logoPlacement)?.label.toLowerCase()}, ${draft.logoSizePct}% of the short side, with clear space; the model keeps that corner plain.`} />
-              <GovRow k="Imagery style" v={`${IMAGERY_MODES.find((m) => m.value === draft.imageryMode)?.label}: sets the [STYLE] line and the recommended model below.`} />
+              <GovRow k="Imagery style" v={`${IMAGERY_MODES.find((m) => m.value === draft.imageryMode)?.label}: sets the [STYLE] line of the prompt.`} />
               <GovRow k="Tone and keywords" v="Set the mood of the image and the Brand voice default in every builder's AI Assist." />
               <GovRow k="Never include" v="Added to the hard constraints and negative prompt, on top of the platform's baseline (no text, numbers, logos, currency, QR codes)." />
-              <GovRow k="Fonts" v="Not used by the image model (images are text-free). Used only for text we overlay on top." />
             </ul>
             <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-[11px] text-muted-foreground">
               Off: neutral palette, no logo, no brand style; the baseline safety constraints still apply. Only a <span className="font-medium text-foreground">saved</span> kit is used; unsaved edits never reach generation.
@@ -324,21 +315,6 @@ export function BrandKit() {
             >
               <Copy className="h-3 w-3" /> Copy prompt
             </Button>
-          </Section>
-
-          {/* Recommended models */}
-          <Section icon={Cpu} title="Recommended AI models" hint="As of Dec 2026. Generation runs behind one adapter, so the model can change per merchant.">
-            <ModelCard rec={modelRec} highlight />
-            {(Object.values(IMAGE_MODEL_RECS).filter((r) => r.id !== modelRec.id)).map((r) => <ModelCard key={r.id} rec={r} />)}
-            <ModelCard rec={INDEMNITY_MODEL_REC} />
-            <div className="rounded-md border border-border p-2.5">
-              <p className="text-[11.5px] font-medium text-foreground">AI copy</p>
-              <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
-                {COPY_MODELS.inline.label} (<span className="font-mono">{COPY_MODELS.inline.id}</span>) for inline assist: fast, low cost, structured output.
-                {" "}{COPY_MODELS.drafting.label} (<span className="font-mono">{COPY_MODELS.drafting.id}</span>) for multi-channel drafts and A/B variants.
-              </p>
-            </div>
-            <p className="text-[10.5px] text-muted-foreground">Avoid building on Imagen 4 (shut down on the Gemini API in Aug 2026) or Gemini 2.5 Flash Image (retiring Mar 2027).</p>
           </Section>
         </div>
       </div>
@@ -382,20 +358,6 @@ function GovRow({ k, v }: { k: string; v: string }) {
       <span className="font-medium text-foreground">{k}</span>
       <span className="text-muted-foreground">{v}</span>
     </li>
-  );
-}
-
-function ModelCard({ rec, highlight }: { rec: { use: string; model: string; id: string; why: string }; highlight?: boolean }) {
-  return (
-    <div className={cn("rounded-md border p-2.5", highlight ? "border-primary/40 bg-primary/5" : "border-border")}>
-      <p className="flex flex-wrap items-center gap-1.5 text-[11.5px] font-medium text-foreground">
-        {rec.model}
-        <span className="font-mono text-[10px] text-muted-foreground">{rec.id}</span>
-        {highlight && <span className="rounded-full bg-primary/15 px-1.5 py-px text-[9.5px] font-medium text-primary">For your imagery style</span>}
-      </p>
-      <p className="text-[10.5px] text-muted-foreground">{rec.use}</p>
-      <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">{rec.why}</p>
-    </div>
   );
 }
 
