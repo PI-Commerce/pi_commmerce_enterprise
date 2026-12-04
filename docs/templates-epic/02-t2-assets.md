@@ -11,7 +11,7 @@ T2: Templates: Assets section
 ````markdown
 ## User story
 
-As a merchant, I want one media library where every image, video and document has a public link, a validity date and a clear view of which channels it works on, with tags I can pick from and storage I can see, so that creative is reusable everywhere, never stale and never rejected by a channel.
+As a merchant, I want one media library where every image, video and document has a public link, a validity date and a clear view of which channels it works on, with tags I can pick from, storage I can see, and AI images generated straight into it at each channel's size, so that creative is reusable everywhere, never stale and never rejected by a channel.
 
 ## Background and context
 
@@ -22,19 +22,22 @@ Assets is a new section of Templates: the single library behind every media slot
 - Braze and Iterable keep a deleted asset's URL serving so live messages do not break. We keep a 30-day grace.
 - Storage: Braze and HubSpot publish no total storage limit. 10 GB per tenant holds about 10,000 to 30,000 optimised message images (0.3 to 1 MB each) and works as an abuse guard. Warn at 80% and 95%, block uploads and generations at 100%, never block sends.
 - Tags: free-form with autocomplete from existing tags is the common pattern.
+- Generation: tools that size images to a channel ask for the channel format first (CleverTap, Adobe Journey Optimizer). Braze and Canva return 4 variations per request, and Braze and Klaviyo save only the variants the user picks. CleverTap and MoEngage cap generation at 100 images a month.
 
-> Why: one library with channel-aware rules is what makes media reusable across WhatsApp and RCS without rejections.
+> Why: one library with channel-aware rules is what makes media reusable across WhatsApp and RCS without rejections, and generating straight into it at the channel's size means AI creative is ready to use, not a file to resize.
 
 ## Scope
 
 In:
 - Library surface: stats, search and filters, grid cards, actions.
-- Storage and CDN hosting with a public URL per asset; validity policy and extend; storage quota; tag dropdown; channel compatibility; upload caps; AI generation entry; origin surface; delete with confirmation.
+- Storage and CDN hosting with a public URL per asset; validity policy and extend; storage quota; tag dropdown; channel compatibility; upload caps; origin surface; delete with confirmation.
+- AI image generation: the Generate images dialog on Assets, and the same panel behind "Generate with AI" in every builder media field.
 
 Out:
 - Media upload / get APIs returning a media id (Phase 2).
 - Folders and asset rename (later).
-- Brand kit contents (T3); builder media field (T1).
+- Brand kit contents, how On-brand builds the prompt, logo compositing, post-generation checks and the image model (T3); builder media field (T1).
+- Generating video or documents (images only).
 
 ## Requirements
 
@@ -60,11 +63,21 @@ R-11: An upload that would exceed the quota is refused before it starts, showing
 Tags:
 R-12: Tag input shows a dropdown of existing tags with usage counts, filtered as you type; Enter or click picks; a new value shows "Create tag <x>". Tags are lowercased and hyphenated; max 10 tags per asset, 32 characters each.
 
-Upload and generation:
+Upload:
 R-13: Upload is channel-agnostic: accepts JPG, JPEG, PNG, GIF up to 5 MB; MP4, MPEG, WebM up to 16 MB; PDF up to 100 MB (the largest cap any channel accepts). Anything else is rejected with the reason and the allowed formats. Image and video dimensions (and video duration) are read; each file shows its channel fit before upload.
-R-14: Generate asks for the channel format first (WhatsApp header 1.91:1, Square 1:1, RCS 2:1, 3:1, 3:4), then the description; On-brand applies the saved Brand kit (T3). Only the picked candidate is saved, as an AI asset with its prompt. Quota: 100 generations per tenant per month, 4 candidates each.
-R-15: Media uploaded or generated anywhere in the product (Channel Templates, Journeys, Broadcasts, WhatsApp Flows) lands in this library with its origin.
-R-16 (non-functional): Filtering updates the grid within 100 ms for up to a few thousand assets.
+
+Generate (AI images):
+R-14: Entry points: Generate on Assets opens "Generate images". The same panel is the "Generate with AI" source in every builder media field, with formats narrowed to that slot (T1.1 WhatsApp: 1.91:1 and 1:1; T1.2 RCS: the card shape's preset). Images only.
+R-15: Inputs, in this order: Channel format first (WhatsApp image header 1.91:1 1200 x 628, Square 1:1 1080 x 1080, RCS card 2:1 1440 x 720, RCS card 3:1 1440 x 480, RCS card 3:4 768 x 1024), with a hint naming its spec and the channels it fits; then "Describe the image", with starter suggestions; Cmd or Ctrl + Enter runs it.
+R-16: On-brand is on by default, names the brand and summarises what it applies (palette swatches, style, mood, logo corner); off gives a neutral look. "Prompt sent to the model" expands to the exact prompt and the Avoid list (T3 defines how both are built). Images are text-free: offer copy stays in the message.
+R-17: Generate returns 4 candidates at the format's exact pixel size, with placeholders while it runs; Regenerate replaces them. If inputs change and it is run again, a late result from the earlier run is discarded.
+R-18: Each candidate is cropped to the format's size and compressed to fit the size limit of every channel the format is for (RCS formats under 2 MB, WhatsApp under 5 MB), so it fits its channels as soon as it is saved.
+R-19: Use on a candidate saves only that image to the library as an AI asset: named from the description and format, with the AI badge, the prompt and On-brand state recorded, the dialog's tags (default "ai-generated") and valid-until (default 12 months), a public URL, and its origin (Assets, or the builder's surface). On Assets the dialog stays open so several can be added, with a confirmation for each; in a builder the image is also attached to the slot.
+R-20: Limits: 100 generations per tenant per month (each Generate or Regenerate is one, returning 4 candidates). At the limit Generate is disabled with the date it resets. A failed generation shows an error with Try again and does not count. A pick that would exceed storage is refused with a message to free space; at 100% storage Generate is disabled (R-10).
+
+Origin and performance:
+R-21: Media uploaded or generated anywhere in the product (Channel Templates, Journeys, Broadcasts, WhatsApp Flows) lands in this library with its origin.
+R-22 (non-functional): Filtering updates the grid within 100 ms for up to a few thousand assets. Generation shows its 4 candidates within 30 s at p95.
 
 ## Acceptance criteria
 
@@ -107,7 +120,7 @@ AC-8 (verifies R-13, negative): Unsupported file
 Given I drop a .webp or a 20 MB MP4
 Then it is rejected with the reason and nothing is uploaded
 
-AC-9 (verifies R-15): Media from elsewhere
+AC-9 (verifies R-21): Media from elsewhere
 Given I upload an image in a Journeys WhatsApp node
 Then it appears in Assets with "via Journeys"
 
@@ -116,10 +129,36 @@ Given I choose Delete
 Then a confirmation explains the link keeps serving for 30 days
 And cancelling keeps the asset
 
+AC-11 (verifies R-15, R-16): Format first, brand visible
+Given I click Generate on Assets
+Then Channel format is the first field and Describe the image the second
+And On-brand is on, names my brand and shows my palette
+And Prompt sent to the model shows the prompt with the format's size, and the Avoid list
+
+AC-12 (verifies R-17, R-18, R-19): Only the picked image is saved
+Given I choose "RCS card 3:1", describe "Bold flash-sale background" and click Generate
+Then 4 candidates at 1440 x 480 are shown
+When I click Use on one
+Then only that image is added to Assets, 1440 x 480, under 2 MB, with the AI badge, the "ai-generated" tag and valid-until 12 months from today
+And it fits RCS
+And the dialog stays open
+
+AC-13 (verifies R-14): Generate from a builder
+Given a WhatsApp template with header format IMAGE
+When I choose Generate with AI in the header media field
+Then only the WhatsApp presets (1.91:1 and 1:1) are offered
+And the image I pick is attached to the header and appears in Assets with "via Channel Templates"
+
+AC-14 (verifies R-20, negative): Generation limits
+Given my tenant has used 100 generations this month
+Then Generate is disabled with the date the limit resets
+And given a generation fails, an error with Try again is shown and the month's count does not change
+
 Rules:
 - Public asset URLs are never signed or time-limited.
 - Expired assets leave the library at once; their link serves for 30 more days, then the file is deleted.
 - Quota never blocks sending.
+- Only picked candidates are stored; unpicked candidates are discarded.
 
 ## Dependencies and assumptions
 
@@ -131,4 +170,6 @@ Rules:
 - [Attach: Assets with stats and Storage]
 - [Attach: asset card with channel chips, public link and expiry badge]
 - [Attach: Upload dialog with rejected file, channel fit and tag dropdown]
+- [Attach: Generate images dialog with Channel format, description, On-brand and 4 candidates]
+- [Attach: Generate images with Prompt sent to the model expanded]
 ````

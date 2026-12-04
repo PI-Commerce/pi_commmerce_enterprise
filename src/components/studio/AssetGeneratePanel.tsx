@@ -147,6 +147,28 @@ export function AssetGeneratePanel({
 
   return (
     <div className="space-y-4">
+      {/* Channel format first: it carries the slot's size and spec */}
+      <div className="space-y-1.5">
+        <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+          Channel format
+        </Label>
+        <Select value={formatId} onValueChange={setFormatId}>
+          <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            {formats.map((f) => (
+              <SelectItem key={f.id} value={f.id}>
+                {f.label} <span className="text-muted-foreground">· {f.width}×{f.height}</span>
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {format && (
+          <p className="text-[11px] text-muted-foreground">
+            {format.hint} · fits {format.channels.map((c) => CHANNEL_LABEL[c]).join(" and ")}
+          </p>
+        )}
+      </div>
+
       {/* Prompt */}
       <div className="space-y-1.5">
         <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
@@ -174,38 +196,6 @@ export function AssetGeneratePanel({
             </button>
           ))}
         </div>
-      </div>
-
-      {/* Controls row */}
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-44 flex-1 space-y-1.5">
-          <Label className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-            Channel format
-          </Label>
-          <Select value={formatId} onValueChange={setFormatId}>
-            <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {formats.map((f) => (
-                <SelectItem key={f.id} value={f.id}>
-                  {f.label} <span className="text-muted-foreground">· {f.width}×{f.height}</span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {format && (
-            <p className="text-[11px] text-muted-foreground">
-              {format.hint} · fits {format.channels.map((c) => CHANNEL_LABEL[c]).join(" and ")}
-            </p>
-          )}
-        </div>
-
-        <Button onClick={run} disabled={loading} className="h-9 gap-1.5">
-          {loading
-            ? <><RefreshCw className="h-4 w-4 animate-spin" /> Generating…</>
-            : candidates.length
-              ? <><RefreshCw className="h-4 w-4" /> Regenerate</>
-              : <><Wand2 className="h-4 w-4" /> Generate</>}
-        </Button>
       </div>
 
       {/* Brand toggle + what it applies */}
@@ -254,6 +244,16 @@ export function AssetGeneratePanel({
             )}
           </div>
         )}
+      </div>
+
+      <div className="flex justify-end">
+        <Button onClick={run} disabled={loading} className="h-9 gap-1.5">
+          {loading
+            ? <><RefreshCw className="h-4 w-4 animate-spin" /> Generating…</>
+            : candidates.length
+              ? <><RefreshCw className="h-4 w-4" /> Regenerate</>
+              : <><Wand2 className="h-4 w-4" /> Generate</>}
+        </Button>
       </div>
 
       {/* Candidates */}
