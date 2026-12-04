@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  Save, RotateCcw, Plus, X, Palette as PaletteIcon, Type, Sparkles, Tag as TagIcon, Image as ImageIcon,
+  Save, RotateCcw, Plus, X, Palette as PaletteIcon, Type, MessageSquareText, Image as ImageIcon,
   ShieldCheck, Copy, Ban,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { Dropzone } from "@/components/studio/Dropzone";
 import {
   useBrandKit, setBrandKit,
-  BRAND_TONES, LOGO_PLACEMENTS, IMAGERY_MODES,
+  BRAND_TONES, LOGO_PLACEMENTS,
   type BrandKit as BrandKitType,
 } from "@/lib/studio-brand";
 import { buildCandidateSvg, buildImagePrompt, GEN_FORMATS, PALETTE_ROLES } from "@/lib/studio-generate";
@@ -29,10 +29,12 @@ const PREVIEW_SCENES = [
 ];
 
 /**
- * Templates → Brand kit. The brand context that governs on-brand AI generation
- * (and the "Brand voice" of AI copy). The page states, in plain terms, exactly
- * what the kit does to a generation when the On-brand toggle is on and shows the
- * real prompt it produces. Which image model runs is internal (not shown here).
+ * Templates → Brand kit. Three things the merchant owns: logo, colours and tone.
+ * Logo and colours govern on-brand image generation; tone is the "Brand voice"
+ * of AI copy. Everything else in an image prompt (style, composition, hard
+ * constraints) is our fixed platform prompt. The page states exactly what the
+ * kit does when On-brand is on and shows the prompt it produces. Which image
+ * model runs is internal (not shown here).
  *
  * Edits live in a local draft so previews update as you type; **Save** commits
  * the draft (only a saved kit feeds generation), **Discard changes** reverts to it.
@@ -41,8 +43,6 @@ export function BrandKit() {
   const saved = useBrandKit();
   const [draft, setDraft] = useState<BrandKitType>(saved);
   const [hexDraft, setHexDraft] = useState("#");
-  const [kwDraft, setKwDraft] = useState("");
-  const [avoidDraft, setAvoidDraft] = useState("");
   const [refBrief, setRefBrief] = useState("Festive Diwali offer on bill payments");
   const [refFormatId, setRefFormatId] = useState("wa_header");
 
@@ -59,12 +59,6 @@ export function BrandKit() {
   };
   const removeColor = (c: string) => patch({ palette: draft.palette.filter((x) => x !== c) });
   const setColorAt = (i: number, c: string) => { const next = [...draft.palette]; next[i] = c; patch({ palette: next }); };
-
-  const addChip = (key: "styleKeywords" | "avoid", raw: string, reset: () => void) => {
-    const k = raw.trim().toLowerCase();
-    if (k && !draft[key].includes(k)) patch({ [key]: [...draft[key], k] } as Partial<BrandKitType>);
-    reset();
-  };
 
   // Read the logo as a data URL so it can be composited into generated art.
   const onLogo = (files: File[]) => {
@@ -131,9 +125,6 @@ export function BrandKit() {
                 <Input value={draft.logoText} onChange={(e) => patch({ logoText: e.target.value })} placeholder="e.g. ACME" className="h-9 text-sm" />
               </FieldLabel>
             </div>
-            <FieldLabel label="Tagline">
-              <Input value={draft.tagline ?? ""} onChange={(e) => patch({ tagline: e.target.value })} placeholder="Optional, used in copy prompts" className="h-9 text-sm" />
-            </FieldLabel>
           </Section>
 
           <Section icon={ImageIcon} title="Logo" hint="Composited onto generated images after generation. The image model never draws it.">
@@ -209,53 +200,14 @@ export function BrandKit() {
             </div>
           </Section>
 
-          <Section icon={Sparkles} title="Imagery, voice and style">
-            <FieldLabel label="Imagery style">
-              <div className="grid gap-2 sm:grid-cols-3">
-                {IMAGERY_MODES.map((m) => (
-                  <button
-                    key={m.value}
-                    type="button"
-                    onClick={() => patch({ imageryMode: m.value })}
-                    className={cn(
-                      "rounded-lg border px-3 py-2 text-left transition-colors",
-                      draft.imageryMode === m.value ? "border-primary bg-primary/5" : "border-border hover:bg-accent/50",
-                    )}
-                  >
-                    <span className="block text-[12.5px] font-medium text-foreground">{m.label}</span>
-                    <span className="mt-0.5 block text-[10.5px] leading-snug text-muted-foreground">{m.hint}</span>
-                  </button>
-                ))}
-              </div>
-            </FieldLabel>
-            <FieldLabel label="Tone of voice (also AI copy's Brand voice)">
+          <Section icon={MessageSquareText} title="Brand voice" hint="The default tone of AI Assist in every template builder. Used for copy only, never for images.">
+            <FieldLabel label="Tone of voice">
               <Select value={draft.tone} onValueChange={(v) => patch({ tone: v })}>
                 <SelectTrigger className="h-9 text-sm sm:w-1/2"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {BRAND_TONES.map((t) => <SelectItem key={t} value={t}>{t}</SelectItem>)}
                 </SelectContent>
               </Select>
-            </FieldLabel>
-            <FieldLabel label="Style keywords">
-              <ChipInput
-                values={draft.styleKeywords}
-                draft={kwDraft}
-                setDraft={setKwDraft}
-                onAdd={() => addChip("styleKeywords", kwDraft, () => setKwDraft(""))}
-                onRemove={(k) => patch({ styleKeywords: draft.styleKeywords.filter((x) => x !== k) })}
-                placeholder="e.g. clean, vibrant, minimal"
-              />
-            </FieldLabel>
-            <FieldLabel label="Never include (becomes the negative prompt)">
-              <ChipInput
-                values={draft.avoid}
-                draft={avoidDraft}
-                setDraft={setAvoidDraft}
-                onAdd={() => addChip("avoid", avoidDraft, () => setAvoidDraft(""))}
-                onRemove={(k) => patch({ avoid: draft.avoid.filter((x) => x !== k) })}
-                placeholder="e.g. competitor logos, firecrackers"
-                tone="destructive"
-              />
             </FieldLabel>
           </Section>
         </div>
@@ -285,14 +237,13 @@ export function BrandKit() {
           <Section icon={ShieldCheck} title="How the Brand kit governs generation">
             <p className="text-[11.5px] text-muted-foreground">When <span className="font-medium text-foreground">On-brand</span> is on in Generate (it is by default), the saved kit is applied like this:</p>
             <ul className="space-y-1.5 text-[11.5px]">
-              <GovRow k="Palette" v={`Each colour is written into the prompt with its role (${draft.palette.slice(0, 2).join(" primary, ")} …) and only these may be dominant. Exact brand hex is guaranteed only where we draw it ourselves (backdrops for cut-outs, overlays).`} />
+              <GovRow k="Palette" v={`Each colour is written into the prompt with its role (${draft.palette.slice(0, 2).join(" primary, ")} …) and only these may be dominant. Models follow hex only approximately, so a check after generation compares each image's colours with the palette.`} />
               <GovRow k="Logo" v={`Never sent to the model. Composited after generation, ${LOGO_PLACEMENTS.find((p) => p.value === draft.logoPlacement)?.label.toLowerCase()}, ${draft.logoSizePct}% of the short side, with clear space; the model keeps that corner plain.`} />
-              <GovRow k="Imagery style" v={`${IMAGERY_MODES.find((m) => m.value === draft.imageryMode)?.label}: sets the [STYLE] line of the prompt.`} />
-              <GovRow k="Tone and keywords" v="Set the mood of the image and the Brand voice default in every builder's AI Assist." />
-              <GovRow k="Never include" v="Added to the hard constraints and negative prompt, on top of the platform's baseline (no text, numbers, logos, currency, QR codes)." />
+              <GovRow k="Tone" v="Not used for images. It is the Brand voice default in every builder's AI Assist." />
+              <GovRow k="Platform rules" v="Fixed on our side for every image: photographic style, safe margins for channel crops, and no text, numbers, logos, currency, prices or QR codes in the image." />
             </ul>
             <p className="rounded-md bg-secondary/60 px-2.5 py-1.5 text-[11px] text-muted-foreground">
-              Off: neutral palette, no logo, no brand style; the baseline safety constraints still apply. Only a <span className="font-medium text-foreground">saved</span> kit is used; unsaved edits never reach generation.
+              Off: neutral palette and no logo; the platform rules still apply. Only a <span className="font-medium text-foreground">saved</span> kit is used; unsaved edits never reach generation.
             </p>
           </Section>
 
@@ -358,43 +309,6 @@ function GovRow({ k, v }: { k: string; v: string }) {
       <span className="font-medium text-foreground">{k}</span>
       <span className="text-muted-foreground">{v}</span>
     </li>
-  );
-}
-
-function ChipInput({ values, draft, setDraft, onAdd, onRemove, placeholder, tone }: {
-  values: string[];
-  draft: string;
-  setDraft: (s: string) => void;
-  onAdd: () => void;
-  onRemove: (v: string) => void;
-  placeholder: string;
-  tone?: "destructive";
-}) {
-  return (
-    <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-border px-2 py-1.5">
-      {values.map((k) => (
-        <span key={k} className={cn(
-          "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]",
-          tone === "destructive" ? "bg-destructive/10 text-destructive" : "bg-secondary text-muted-foreground",
-        )}>
-          {tone === "destructive" ? <Ban className="h-2.5 w-2.5" /> : <TagIcon className="h-2.5 w-2.5" />} {k}
-          <button onClick={() => onRemove(k)} aria-label={`Remove ${k}`}>
-            <X className="h-3 w-3 hover:text-foreground" />
-          </button>
-        </span>
-      ))}
-      <input
-        value={draft}
-        onChange={(e) => setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === ",") { e.preventDefault(); onAdd(); }
-          if (e.key === "Backspace" && !draft && values.length) onRemove(values[values.length - 1]);
-        }}
-        onBlur={onAdd}
-        placeholder={values.length ? "" : placeholder}
-        className="min-w-24 flex-1 bg-transparent text-[12.5px] outline-none placeholder:text-muted-foreground"
-      />
-    </div>
   );
 }
 

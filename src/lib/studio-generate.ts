@@ -254,15 +254,19 @@ export const BASE_NEGATIVES = [
   "distorted hands", "low resolution", "blur",
 ];
 
+/** Our fixed image style (platform prompt), the same for every merchant. */
+export const PLATFORM_STYLE = "Editorial photographic scene, soft natural light, shallow depth of field, clean uncluttered composition.";
+
 /** Colour roles by palette position (most important first). */
 export const PALETTE_ROLES = ["primary / background", "secondary", "accent", "accent", "highlight", "highlight"];
 
 /**
  * Assemble the exact prompt sent to the image model, in the sectioned format
  * the research recommends ([PURPOSE] [SUBJECT] [STYLE] [PALETTE] [COMPOSITION]
- * [HARD CONSTRAINTS]). With the brand kit on it injects tone, style keywords,
- * each palette hex with its role, the logo safe zone and the avoid list; the
- * merchant's own words stay the subject. The same function powers the Brand kit
+ * [HARD CONSTRAINTS]). Style, composition margins and hard constraints are our
+ * fixed platform prompt. With the brand kit on it adds the brand name, each
+ * palette hex with its role and the logo safe zone; tone is never used (it is
+ * for copy). The merchant's own words stay the subject. The same function powers the Brand kit
  * page's "prompt reference", so what the page says and what the model receives
  * can't drift apart.
  */
@@ -278,28 +282,21 @@ export function buildImagePrompt(opts: {
     `[PURPOSE] ${format.aspect} marketing background for a ${format.label} (${format.width}x${format.height}px)${useBrand ? ` for the brand "${brand.brandName}"` : ""}.`,
     `[SUBJECT] ${subject}. Keep important objects at least 8% from every edge; the channel may crop.`,
   ];
+  lines.push(`[STYLE] ${PLATFORM_STYLE}`);
   if (useBrand) {
-    const mode =
-      brand.imageryMode === "cutout"
-        ? "Isolated hero object on a transparent background, no backdrop (the brand colour is drawn behind it afterwards)"
-        : brand.imageryMode === "illustration"
-          ? "Flat vector-style illustration with clean shapes and solid fills"
-          : "Editorial photographic scene, soft natural light, shallow depth of field";
     lines.push(
-      `[STYLE] ${mode}; ${brand.styleKeywords.join(", ") || "clean, modern"}; mood: ${brand.tone.toLowerCase()}.`,
       `[PALETTE, use only these as dominant tones] ${brand.palette
         .map((hex, i) => `${PALETTE_ROLES[i] ?? "accent"} ${hex}`)
         .join("; ")}. No other saturated hues.`,
       `[COMPOSITION] Keep the ${CORNER_WORDS[brand.logoPlacement]} corner (about ${Math.max(brand.logoSizePct + 8, 20)}% of the short side) plain and evenly lit: reserved for a logo added later.`,
     );
   } else {
-    lines.push("[STYLE] Neutral, brand-free styling with a muted palette.");
+    lines.push("[PALETTE] Neutral, muted tones; no brand colours.");
   }
   lines.push(
-    `[HARD CONSTRAINTS] No ${BASE_NEGATIVES.slice(0, 12).join(", ")}. Do not draw any logo. Offer copy and prices live in the message, never in the image.${useBrand && brand.avoid.length ? ` Also avoid: ${brand.avoid.join(", ")}.` : ""}`,
+    `[HARD CONSTRAINTS] No ${BASE_NEGATIVES.slice(0, 12).join(", ")}. Do not draw any logo. Offer copy and prices live in the message, never in the image.`,
   );
-  const negatives = [...BASE_NEGATIVES, ...(useBrand ? brand.avoid : [])];
-  return { prompt: lines.join("\n"), negative: negatives.join(", ") };
+  return { prompt: lines.join("\n"), negative: BASE_NEGATIVES.join(", ") };
 }
 
 /* --------------------------- Public API --------------------------- */

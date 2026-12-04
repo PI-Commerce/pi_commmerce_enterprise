@@ -34,8 +34,8 @@ const CHANNEL_LABEL = { whatsapp: "WhatsApp", rcs: "RCS" } as const;
  * so both entry points produce identical, on-brand, channel-spec-correct images
  * from one code path.
  *
- * The **On-brand** toggle applies the saved Brand kit (palette, style, tone, logo
- * safe zone, avoid list) and says so in plain words; the **format** carries the
+ * The **On-brand** toggle applies the saved Brand kit (palette and logo safe
+ * zone) and says so in plain words; the **format** carries the
  * channel spec. The assembled prompt is not shown here (it is internal; the Brand
  * kit page has the Prompt reference). Images are text-free by design.
  *
@@ -203,7 +203,8 @@ export function AssetGeneratePanel({
             </Label>
             <p className="mt-0.5 text-[11px] text-muted-foreground">
               {useBrand
-                ? `Applies your saved Brand kit: palette, ${brand.styleKeywords.slice(0, 3).join(" / ") || "style"}, ${brand.tone.toLowerCase()} mood, and your ${brand.logoUrl ? "logo" : "wordmark"} composited ${placementLabel.toLowerCase()}.`
+                ? `Applies your saved Brand kit: your palette, and your ${brand.logoUrl ? "logo" : "wordmark"} composited ${placementLabel.toLowerCase()}.`
+
                 : "Neutral look: no palette, logo or brand style applied."}
             </p>
             {useBrand && (
