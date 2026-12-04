@@ -14,6 +14,7 @@
  *
  * This is a mock read-model — no runtime writes.
  */
+import { SEED_ASSETS } from "@/lib/studio-assets";
 
 /** A run status snapshot for a Lead's participation in a campaign. */
 export type CampaignRunStatus = "running" | "completed" | "paused" | "failed" | "terminated";
@@ -67,6 +68,17 @@ export type WaTemplatePreview = {
   >;
 };
 
+/** An RCS rich card as sent: media from Assets (public URL), title, description, suggestions. */
+export type LeadRcsCard = {
+  /** The asset's public URL, as sent to the RCS provider. */
+  mediaUrl?: string;
+  /** What the browser renders (the asset's preview, falling back to its public URL). */
+  mediaSrc?: string;
+  title: string;
+  description: string;
+  suggestions: { kind: "url" | "reply"; label: string }[];
+};
+
 /** A regular chat-style message (WhatsApp / SMS / RCS). */
 export type LeadChatMessage = {
   id: string;
@@ -87,6 +99,10 @@ export type LeadChatMessage = {
   template?: WaTemplatePreview;
   /** Inbound only — the customer tapped a button on a prior template. */
   buttonReply?: { buttonLabel: string };
+  /** RCS only: renders as a rich card, like the RCS builder's preview. */
+  rcsCard?: LeadRcsCard;
+  /** SMS only: the DLT sender ID (header) the SMS went out under. */
+  smsSenderId?: string;
   /** WhatsApp only. The (BM, WABA, phone number) the message rode. Rendered
    *  as a "via +91 98100 12345 · ACME Retail · Paytm Commerce" chip so
    *  operators can tell which sender number, which WABA and which BM a
@@ -299,6 +315,29 @@ function smsBodyFor(campaignName: string, firstName: string): string {
   return `Hi ${firstName}, an update from PICOMM. picomm.in - PICOMM`;
 }
 
+/** The rich card an RCS follow-up carried; media is a seeded library asset. */
+function rcsCardFor(campaignName: string, firstName: string): LeadRcsCard {
+  const asset = (id: string) => SEED_ASSETS.find((a) => a.id === id);
+  const media = campaignName.includes("Seasonal") ? asset("asset_festive_card") : asset("asset_order_shipped");
+  const title =
+    campaignName.includes("Price Drop") ? "Prices just dropped" :
+    campaignName.includes("Loyalty") ? "Welcome to Gold" :
+    campaignName.includes("Seasonal") ? "Flash sale picks for you" :
+    "An update for you";
+  const suggestions: LeadRcsCard["suggestions"] =
+    campaignName.includes("Seasonal") ? [{ kind: "url", label: "Shop the sale" }, { kind: "reply", label: "Not now" }] :
+    campaignName.includes("Price Drop") ? [{ kind: "url", label: "View wishlist" }] :
+    campaignName.includes("Loyalty") ? [{ kind: "url", label: "See benefits" }] :
+    [{ kind: "url", label: "Open" }];
+  return {
+    mediaUrl: media?.url,
+    mediaSrc: media ? media.previewUrl ?? media.url : undefined,
+    title,
+    description: rcsBodyFor(campaignName, firstName),
+    suggestions,
+  };
+}
+
 function rcsBodyFor(campaignName: string, firstName: string): string {
   if (campaignName.includes("Price Drop"))        return `${firstName}, prices just dropped on 3 items in your wishlist.`;
   if (campaignName.includes("Loyalty"))           return `${firstName}, you've unlocked Gold tier — new benefits inside.`;
@@ -395,7 +434,8 @@ function maybeTemplateFor(
     return {
       header: {
         kind: "image",
-        url: "https://images.unsplash.com/photo-1607082349566-187342175e2f?w=600",
+        // The template's header media: a library asset, rendered from its preview.
+        url: (() => { const a = SEED_ASSETS.find((x) => x.id === "asset_festive_hero"); return a ? a.previewUrl ?? a.url : ""; })(),
       },
       body,
       footer: "PICOMM Loyalty",
@@ -488,6 +528,7 @@ function buildMessages(
         direction: "out",
         at: new Date(enteredMs + 24 * 60 * 60_000).toISOString(),
         body: smsBodyFor(c.campaignName, firstName),
+        smsSenderId: "PICOMM",
         deliveryStatus: smsDlr.status,
         failureReason: smsDlr.reason,
         campaignId: c.campaignId,
@@ -504,6 +545,7 @@ function buildMessages(
         direction: "out",
         at: new Date(enteredMs + 2 * 24 * 60 * 60_000).toISOString(),
         body: rcsBodyFor(c.campaignName, firstName),
+        rcsCard: rcsCardFor(c.campaignName, firstName),
         deliveryStatus: rcsDlr.status,
         failureReason: rcsDlr.reason,
         campaignId: c.campaignId,

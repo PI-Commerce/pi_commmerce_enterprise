@@ -1776,7 +1776,7 @@ function WhatsAppCore({
                       </p>
                     ) : (
                       <p className="text-[10.5px] text-muted-foreground">
-                        Per-lead URL from your data: public HTTPS on your own domain, ending in .{waSlotFor(mediaFormat).exts.join(" / .")}.
+                        Per-lead URL from your data: a public HTTPS link (no login, not an expiring signed link), ending in .{waSlotFor(mediaFormat).exts.join(" / .")}.
                         Leads with an empty value get the template's header media.
                       </p>
                     )}

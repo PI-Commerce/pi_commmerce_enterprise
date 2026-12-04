@@ -19,6 +19,7 @@
 import { useMemo, useState } from "react";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { AppShell } from "@/components/app/AppShell";
+import { RcsCardPreview, SmsSenderLine } from "@/components/inbox/RcsCardPreview";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
@@ -490,6 +491,20 @@ function ChatBubble({
       </div>
     );
   }
+  // RCS rich card, rendered like the RCS builder's preview.
+  if (isOut && msg.rcsCard) {
+    return (
+      <div className="flex justify-end">
+        <div className={cn("max-w-[75%] overflow-hidden rounded-2xl text-[13px] shadow-sm", tint)}>
+          <RcsCardPreview card={msg.rcsCard} />
+          <div className="flex items-center justify-end gap-1 px-3 py-1.5 text-[10px] text-muted-foreground">
+            <span>{formatIso(msg.at)}</span>
+            <DeliveryStatus status={msg.deliveryStatus} reason={msg.failureReason} />
+          </div>
+        </div>
+      </div>
+    );
+  }
   // Inbound button-tap reply — small chip above the label so it reads as a tap.
   if (!isOut && msg.buttonReply) {
     return (
@@ -511,6 +526,7 @@ function ChatBubble({
   return (
     <div className={cn("flex", isOut ? "justify-end" : "justify-start")}>
       <div className={cn("max-w-[75%] rounded-2xl px-3 py-2 text-[13px] shadow-sm", tint)}>
+        {isOut && msg.smsSenderId && <SmsSenderLine senderId={msg.smsSenderId} />}
         <p className="leading-snug text-foreground whitespace-pre-wrap">{msg.body}</p>
         {msg.linkLabel && (
           <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-ai/30 bg-ai/10 px-1.5 py-0.5 text-[10.5px] text-ai">

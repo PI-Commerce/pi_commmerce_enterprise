@@ -51,13 +51,13 @@ R-2: Analytics resolves template names, button branches and SMS segments from th
 
 Media:
 R-3: The Journeys WhatsApp node media step keeps its per-lead URL variable and constant modes and adds "Use template's media" (the header media saved on the template) and "Choose from Assets" (the same library picker as the builders; anything that breaks the WhatsApp header rules is flagged once added). Uploads and generations from there are saved to Assets.
-R-4: Per-lead media URLs must be public HTTPS links on the merchant's own domain ending in an extension the header accepts; leads with an empty value receive the template's header media. At journey launch, a pre-flight check fetches constant media URLs and flags type or size problems.
+R-4: Per-lead media URLs must be public HTTPS links (no login, not an expiring signed link) ending in an extension the header accepts; leads with an empty value receive the template's header media. At journey launch, a pre-flight check fetches constant media URLs and flags type or size problems.
 R-5: Broadcasts shows a required "Header media" field for WhatsApp templates with an image, video or document header, using the same media field as the builders and defaulting to the template's media; a `media_url` column in the audience file overrides it per recipient. Send is disabled while it is missing.
 R-6: WhatsApp Flows media nodes (image, video, document) keep the URL input and add "Choose from Assets" with the same rules; the node preview shows the picked media.
 R-7: Any media uploaded or generated from Journeys, Broadcasts or WhatsApp Flows is saved to Assets with its origin shown on the card ("via Journeys", "via Broadcasts", "via WhatsApp Flows").
 
 Inbox:
-R-8: Template messages in a conversation render with the same channel previews as Templates: WhatsApp with its header media (from the template's public URL), body with values and buttons; RCS as a rich card (media, title, description, suggestions); SMS as text under the sender ID.
+R-8: Template messages in a conversation render with the same channel previews as Templates: WhatsApp with its header media (from the template's public URL), body with values and buttons; RCS as a rich card (media from the asset's public URL, title, description, suggestions); SMS as text with the sender ID it went out under ("From PICOMM").
 
 Pointers:
 R-9: The SMS and RCS node empty states say "Add one in Templates -> Channel Templates -> SMS / RCS"; API docs and help text point to Templates -> Channel Templates. No text in the product points to "Channels -> ... -> Templates".
@@ -97,6 +97,7 @@ AC-7 (verifies R-8): Inbox renders templates like Templates
 Given a conversation containing a WhatsApp image-header template and an RCS rich card
 Then the WhatsApp message shows its header image and buttons
 And the RCS message shows as a rich card with its media, title, description and suggestions
+And an SMS shows "From <sender ID>" above its text
 
 AC-8 (verifies R-9): No stale pointers
 Given an RCS node with no approved templates for the agent
@@ -117,7 +118,8 @@ Rules:
 - [Attach: Journeys WhatsApp node media step with Choose from Assets]
 - [Attach: Broadcast dialog with Header media]
 - [Attach: WhatsApp Flows image node with a library pick]
-- [Attach: Inbox thread with a WhatsApp media template and an RCS rich card]
+- [Attach: Inbox thread with a WhatsApp media template]
+- [Attach: Inbox thread with an RCS rich card]
 
 ## Migration map
 
@@ -130,6 +132,6 @@ Rules:
 | WhatsApp Flows media | URL text box | URL plus Choose from Assets | Picked media previews on the node |
 | Media uploaded outside Templates | Not kept anywhere | Saved to Assets with its origin | One library |
 | Analytics template lookups | Per-report lookups | Same template source | New templates report correctly |
-| Inbox template messages | Own WhatsApp preview; RCS / SMS as plain bubbles | Same channel previews as Templates | Read-only; no composer |
+| Inbox template messages | Own WhatsApp preview; RCS / SMS as plain bubbles | Same channel previews as Templates; SMS shows its sender ID | Read-only; no composer |
 | Node empty states and docs | "Channels -> ... -> Templates" | "Templates -> Channel Templates -> <channel>" | Re-pointed |
 ````
