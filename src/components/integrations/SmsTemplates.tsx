@@ -8,7 +8,7 @@ import { AiCopyAssist } from "@/components/studio/ai/AiCopyAssist";
 import { LinksPreview, linksInText, type PreviewLink } from "@/components/studio/LinksPreview";
 import { namedValues } from "@/components/studio/preview-bits";
 import {
-  draftSms, dltChecks, dltTagFor, toDltText, DLT_TAG_MAX, SMS_WHITELISTED_DOMAINS,
+  draftSms, dltChecks, dltTagFor, toDltText, DLT_TAG_MAX,
 } from "@/lib/studio-ai";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
@@ -608,7 +608,7 @@ function SmsTemplateForm({ config, initial, existing, onCancel, onSave }: {
             <SmsPreview senderId={senderId} content={fillSmsVariables(content, namedValues(vars))} flash={isFlashType(smsType)} />
             <LinksPreview
               links={smsPreviewLinks(fillSmsVariables(content, namedValues(vars)))}
-              emptyHint="No links. Any link in an SMS must be on your DLT-whitelisted domains."
+              emptyHint="No links. Any link you add must be whitelisted on your DLT portal."
             />
           </div>
         </div>
@@ -629,21 +629,17 @@ function SmsTemplateForm({ config, initial, existing, onCancel, onSave }: {
 /** Practical cap for AI drafts: 3 GSM-7 parts. */
 const SMS_AI_LIMIT = 459;
 
-/** Links in an SMS (full URLs and bare "domain.in/path" links), checked against the DLT whitelist. */
+/** Links in an SMS (full URLs and bare "domain.in/path" links). Whitelisting can't be verified here: reminder only. */
 function smsPreviewLinks(text: string): PreviewLink[] {
-  const bare = text.match(/(?:^|\s)((?:[\w-]+\.)+(?:in|com|co|io|app|link|ly|me|gl|net|org|xyz|to)\/\S*)/gi) ?? [];
-  const urls = [...new Set([...linksInText(text), ...bare.map((b) => `https://${b.trim()}`)])];
-  return urls.map((url) => {
-    let host = "";
-    try { host = new URL(url).host.toLowerCase(); } catch { /* reported as invalid */ }
-    const ok = SMS_WHITELISTED_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
-    return {
-      where: "Body",
-      url,
-      note: "Sent as plain text; most phones make it tappable. SMS shows no preview card.",
-      errors: ok ? [] : [`${host || "This domain"} isn't on your DLT URL whitelist; operators block it (enforced since 1 Oct 2024).`],
-    };
-  });
+  const full = linksInText(text);
+  const bare = (text.match(/(?:^|\s)((?:[\w-]+\.)+(?:in|com|co|io|app|link|ly|me|gl|net|org|xyz|to)\/\S*)/gi) ?? [])
+    .map((b) => b.trim())
+    .filter((b) => !full.some((u) => u.endsWith(b)));
+  const note = "Sent as plain text. Most phones make it tappable; some messaging apps show a preview card, so don't rely on one. It must be whitelisted for your Principal Entity on your DLT portal.";
+  return [
+    ...full.map((url) => ({ where: "Body", url, note })),
+    ...[...new Set(bare)].map((b) => ({ where: "Body", url: `https://${b}`, schemeless: true, note })),
+  ];
 }
 
 /** The exact text to register on the DLT portal, with TRAI's typed variable tags. */
@@ -688,13 +684,14 @@ function DltCheckPanel({ content, category }: { content: string; category?: stri
           })}
         </div>
       )}
-      {issues.length === 0 ? (
-        <p className="flex items-center gap-1.5 text-[11px] text-success"><Check className="h-3 w-3" /> Passes the DLT rules we can check here (variables, fixed text, links{category === "Promotional" ? ", opt-out" : ""}).</p>
-      ) : (
-        <ul className="space-y-0.5">
+      {!issues.some((i) => i.level !== "info") && (
+        <p className="flex items-center gap-1.5 text-[11px] text-success"><Check className="h-3 w-3" /> Passes the DLT rules we can check here (variables, fixed text{category === "Promotional" ? ", opt-out" : ""}).</p>
+      )}
+      {issues.length > 0 && (
+        <ul className="mt-1 space-y-0.5">
           {issues.map((i) => (
-            <li key={i.text} className={cn("flex items-start gap-1.5 text-[11px] leading-snug", i.level === "error" ? "text-destructive" : "text-amber-700 dark:text-amber-300")}>
-              <AlertCircle className="mt-px h-3 w-3 shrink-0" /> {i.text}
+            <li key={i.text} className={cn("flex items-start gap-1.5 text-[11px] leading-snug", i.level === "error" ? "text-destructive" : i.level === "info" ? "text-muted-foreground" : "text-amber-700 dark:text-amber-300")}>
+              {i.level === "info" ? <Info className="mt-px h-3 w-3 shrink-0" /> : <AlertCircle className="mt-px h-3 w-3 shrink-0" />} {i.text}
             </li>
           ))}
         </ul>

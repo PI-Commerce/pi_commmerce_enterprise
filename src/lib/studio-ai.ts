@@ -388,7 +388,8 @@ export function countEmoji(text: string): number {
 
 /* --------------------------- Guardrails --------------------------- */
 
-export type CopyIssue = { level: "error" | "warn"; text: string };
+/** error blocks Use this; warn explains a risk; info is a reminder we cannot verify. */
+export type CopyIssue = { level: "error" | "warn" | "info"; text: string };
 
 const PROMO_WORDS = /\b(offer|discount|sale|cashback|deal|% ?off|coupon|promo|free gift|buy now|shop now)\b/i;
 const BANNED_CLAIMS = /\b(guaranteed|risk[- ]free|lowest price|100% free|zero fee|no questions asked)\b/i;
@@ -469,12 +470,11 @@ export function toDltText(content: string): string {
 }
 
 /** The demo tenant's whitelisted link domains (DLT CTA whitelist). */
-export const SMS_WHITELISTED_DOMAINS = ["picomm.in", "acme.in", "acme.co.in"];
-
 /**
  * DLT rule check for SMS content (TRAI): typed variables, 2 variables normally
- * (3 in exigency), at least 30% fixed text, no adjacent variables, links only on
- * whitelisted domains or via a #url# variable, opt-out text on Promotional.
+ * (3 in exigency), at least 30% fixed text, no adjacent variables, opt-out text
+ * on Promotional. Link whitelisting can't be verified (the whitelist lives on the
+ * operator's DLT portal, not with us), so links get an informational reminder.
  */
 export function dltChecks(opts: { content: string; category?: string }): CopyIssue[] {
   const { content } = opts;
@@ -488,11 +488,8 @@ export function dltChecks(opts: { content: string; category?: string }): CopyIss
   if (total && fixed / total < 0.3) issues.push({ level: "error", text: "Less than 30% fixed text: DLT rejects templates that are mostly variables." });
   if (/\}\}\s*[,.\-:;]?\s*\{\{/.test(content)) issues.push({ level: "error", text: "Adjacent variables (only a space or punctuation between them) aren't allowed on DLT." });
   const urls = content.match(/https?:\/\/[^\s]+|\b(?:[\w-]+\.)+(?:in|com|co|io|app|link|ly|me|gl|net|org|xyz|to)(\/[^\s]*)?/gi) ?? [];
-  for (const u of urls) {
-    const host = u.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase();
-    if (!SMS_WHITELISTED_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`))) {
-      issues.push({ level: "error", text: `${host} isn't on your DLT URL whitelist (enforced since 1 Oct 2024). Use a whitelisted or branded short domain, or a #url# variable.` });
-    }
+  if (urls.length) {
+    issues.push({ level: "info", text: "Links must be whitelisted for your Principal Entity on your DLT portal (TRAI, since 1 Oct 2024). Operators block messages with links that aren't." });
   }
   if (opts.category === "Promotional" && !/\b(stop|opt[- ]?out|unsubscribe)\b/i.test(content)) {
     issues.push({ level: "warn", text: "Promotional SMS must include an opt-out (e.g. \"Reply STOP to opt out\"), and can only be sent 10:00 to 21:00." });

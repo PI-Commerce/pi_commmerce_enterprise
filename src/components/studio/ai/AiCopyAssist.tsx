@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import {
   Sparkles, Wand2, RefreshCw, Check, AlertTriangle, Ban, ChevronDown, ChevronUp, ChevronLeft, ChevronRight,
-  Copy, RotateCcw, CornerDownLeft, Loader2, PenLine,
+  Copy, RotateCcw, CornerDownLeft, Loader2, PenLine, Info,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -303,8 +303,8 @@ export function AiCopyAssist({
                 <div className="mt-1.5 rounded-md border border-border bg-secondary/40 p-2">
                   <ul className="space-y-0.5">
                     {issues.map((i) => (
-                      <li key={i.text} className={cn("flex items-start gap-1.5 text-[10.5px] leading-snug", i.level === "error" ? "text-destructive" : "text-amber-700 dark:text-amber-300")}>
-                        {i.level === "error" ? <Ban className="mt-px h-3 w-3 shrink-0" /> : <AlertTriangle className="mt-px h-3 w-3 shrink-0" />}
+                      <li key={i.text} className={cn("flex items-start gap-1.5 text-[10.5px] leading-snug", i.level === "error" ? "text-destructive" : i.level === "info" ? "text-muted-foreground" : "text-amber-700 dark:text-amber-300")}>
+                        {i.level === "error" ? <Ban className="mt-px h-3 w-3 shrink-0" /> : i.level === "info" ? <Info className="mt-px h-3 w-3 shrink-0" /> : <AlertTriangle className="mt-px h-3 w-3 shrink-0" />}
                         {i.text}
                       </li>
                     ))}

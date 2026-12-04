@@ -6,6 +6,8 @@ export type PreviewLink = {
   where: string;
   /** The resolved URL as the recipient gets it (samples filled in). */
   url: string;
+  /** Typed without http(s)://: shown as typed, and the phone picks the scheme, so no HTTPS check. */
+  schemeless?: boolean;
   /** The template form (with the variable), when it differs from `url`. */
   template?: string;
   /** Channel-specific behaviour note. */
@@ -42,17 +44,17 @@ export function LinksPreview({ links, emptyHint }: { links: PreviewLink[]; empty
       <ul className="space-y-2">
         {links.map((l, i) => {
           const host = hostOf(l.url);
-          const https = l.url.startsWith("https://");
+          const https = !l.schemeless && l.url.startsWith("https://");
           const errors = [...(l.errors ?? [])];
           const warnings = [...(l.warnings ?? [])];
           if (!host) errors.push("Not a valid URL.");
-          else if (!https) warnings.push("Not HTTPS: some devices warn before opening plain http links.");
+          else if (!https && !l.schemeless) warnings.push("Not HTTPS: some devices warn before opening plain http links.");
           return (
             <li key={`${l.where}-${i}`} className="text-[11px]">
               <p className="text-[10.5px] text-muted-foreground">{l.where}</p>
               {host ? (
                 <a href={l.url} target="_blank" rel="noreferrer noopener" className="flex items-center gap-1 break-all font-mono text-[11px] text-primary hover:underline">
-                  {l.url} <ExternalLink className="h-3 w-3 shrink-0" />
+                  {l.schemeless ? l.url.replace(/^https?:\/\//, "") : l.url} <ExternalLink className="h-3 w-3 shrink-0" />
                 </a>
               ) : (
                 <p className="break-all font-mono text-[11px] text-foreground">{l.url || "(empty)"}</p>
