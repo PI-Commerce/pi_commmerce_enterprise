@@ -178,15 +178,22 @@ function usePrepareCsv(channel: ReportChannel) {
 }
 
 // -----------------------------------------------------------------------------
-// KPI cards. Thin tiles laid out as a 2 × N grid; items wrap into more rows
-// when a channel has more than 4 counters (WhatsApp has 9 with URL clicks).
+// KPI tiles. Each tile is label + absolute count + optional sub-line. Rows
+// are laid out at a per-channel column count so the tile set matches what
+// the channel Analytics page uses.
 // -----------------------------------------------------------------------------
 
 type KpiItem = { label: string; value: string; sub?: string };
 
-function KpiGrid({ items }: { items: KpiItem[] }) {
+function KpiRow({ items, cols }: { items: KpiItem[]; cols: number }) {
+  const gridCols =
+    cols === 7 ? "sm:grid-cols-7"
+    : cols === 6 ? "sm:grid-cols-6"
+    : cols === 5 ? "sm:grid-cols-5"
+    : cols === 4 ? "sm:grid-cols-4"
+    : "sm:grid-cols-3";
   return (
-    <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+    <div className={`grid grid-cols-2 gap-3 ${gridCols}`}>
       {items.map((it) => (
         <div key={it.label} className="rounded-lg border border-border bg-background px-3 py-2.5">
           <p className="text-[11px] uppercase tracking-wide text-muted-foreground">{it.label}</p>
@@ -196,6 +203,10 @@ function KpiGrid({ items }: { items: KpiItem[] }) {
       ))}
     </div>
   );
+}
+
+function RowLabel({ children }: { children: React.ReactNode }) {
+  return <p className="mb-2 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{children}</p>;
 }
 
 // -----------------------------------------------------------------------------
@@ -232,19 +243,31 @@ function WhatsAppSection() {
         begin(range, () => waUsageToCsv(rows), `wa-usage-${start}-to-${end}.csv`)
       }
     >
-      <KpiGrid
-        items={[
-          { label: "Outbound messages", value: kpis.total.toLocaleString("en-IN") },
-          { label: "Delivered",         value: kpis.delivered.toLocaleString("en-IN"), sub: `${pct(kpis.delivered, kpis.total)}%` },
-          { label: "Read + Replied",    value: (kpis.read + kpis.replied).toLocaleString("en-IN"), sub: `${pct(kpis.read + kpis.replied, kpis.total)}%` },
-          { label: "Failed",            value: kpis.failed.toLocaleString("en-IN"), sub: `${pct(kpis.failed, kpis.total)}%` },
-          { label: "Marketing",         value: kpis.byType.marketing.toLocaleString("en-IN") },
-          { label: "Utility",           value: kpis.byType.utility.toLocaleString("en-IN") },
-          { label: "Authentication",    value: kpis.byType.authentication.toLocaleString("en-IN") },
-          { label: "Service (freeform)", value: kpis.byType.service.toLocaleString("en-IN") },
-          { label: "URL clicks",        value: kpis.urlClicks.toLocaleString("en-IN"), sub: `${pct(kpis.urlClicks, kpis.delivered + kpis.read + kpis.replied)}% of reached` },
-        ]}
-      />
+      <div className="space-y-4">
+        <KpiRow
+          cols={6}
+          items={[
+            { label: "Sent",      value: kpis.sent.toLocaleString("en-IN") },
+            { label: "Delivered", value: kpis.delivered.toLocaleString("en-IN"), sub: `${pct(kpis.delivered, kpis.sent)}%` },
+            { label: "Read",      value: kpis.read.toLocaleString("en-IN"),      sub: `${pct(kpis.read, kpis.delivered)}% of delivered` },
+            { label: "Clicked",   value: kpis.clicked.toLocaleString("en-IN"),   sub: `${pct(kpis.clicked, kpis.delivered)}% of delivered` },
+            { label: "Replied",   value: kpis.replied.toLocaleString("en-IN"),   sub: `${pct(kpis.replied, kpis.delivered)}% of delivered` },
+            { label: "Failed",    value: kpis.failed.toLocaleString("en-IN"),    sub: `${pct(kpis.failed, kpis.sent)}%` },
+          ]}
+        />
+        <div>
+          <RowLabel>Delivered by Meta category</RowLabel>
+          <KpiRow
+            cols={4}
+            items={[
+              { label: "Authentication",     value: kpis.deliveredByType.authentication.toLocaleString("en-IN") },
+              { label: "Marketing",          value: kpis.deliveredByType.marketing.toLocaleString("en-IN") },
+              { label: "Utility",            value: kpis.deliveredByType.utility.toLocaleString("en-IN") },
+              { label: "Service (freeform)", value: kpis.deliveredByType.service.toLocaleString("en-IN") },
+            ]}
+          />
+        </div>
+      </div>
       {dialog()}
     </SectionShell>
   );
@@ -284,12 +307,14 @@ function SmsSection() {
         begin(range, () => smsUsageToCsv(rows), `sms-usage-${start}-to-${end}.csv`)
       }
     >
-      <KpiGrid
+      <KpiRow
+        cols={5}
         items={[
-          { label: "Submitted",         value: kpis.total.toLocaleString("en-IN") },
-          { label: "Delivered",         value: kpis.delivered.toLocaleString("en-IN"), sub: `${pct(kpis.delivered, kpis.total)}%` },
-          { label: "Failed",            value: kpis.failed.toLocaleString("en-IN"), sub: `${pct(kpis.failed, kpis.total)}%` },
-          { label: "Billable SMS units", value: kpis.smsCountTotal.toLocaleString("en-IN"), sub: "Σ sms_count" },
+          { label: "Sent",               value: kpis.sent.toLocaleString("en-IN") },
+          { label: "Delivered",          value: kpis.delivered.toLocaleString("en-IN"), sub: `${pct(kpis.delivered, kpis.sent)}%` },
+          { label: "Failed",             value: kpis.failed.toLocaleString("en-IN"),    sub: `${pct(kpis.failed, kpis.sent)}%` },
+          { label: "Timeout",            value: kpis.timeout.toLocaleString("en-IN"),   sub: `${pct(kpis.timeout, kpis.sent)}%` },
+          { label: "Billable SMS count", value: kpis.billableSmsCount.toLocaleString("en-IN"), sub: "Σ sms_count" },
         ]}
       />
       {dialog()}
@@ -331,14 +356,16 @@ function RcsSection() {
         begin(range, () => rcsUsageToCsv(rows), `rcs-usage-${start}-to-${end}.csv`)
       }
     >
-      <KpiGrid
+      <KpiRow
+        cols={7}
         items={[
-          { label: "Sent",             value: kpis.total.toLocaleString("en-IN") },
-          { label: "Delivered",        value: kpis.delivered.toLocaleString("en-IN"), sub: `${pct(kpis.delivered, kpis.total)}%` },
-          { label: "Read + Clicked",   value: (kpis.read + kpis.clicked).toLocaleString("en-IN"), sub: `${pct(kpis.read + kpis.clicked, kpis.total)}%` },
-          { label: "Failed",           value: kpis.failed.toLocaleString("en-IN"), sub: `${pct(kpis.failed, kpis.total)}%` },
-          { label: "Via JIO",          value: kpis.byProvider.JIO.toLocaleString("en-IN") },
-          { label: "Via NETCORE",      value: kpis.byProvider.NETCORE.toLocaleString("en-IN") },
+          { label: "Submitted", value: kpis.submitted.toLocaleString("en-IN") },
+          { label: "Sent",      value: kpis.sent.toLocaleString("en-IN"),      sub: `${pct(kpis.sent, kpis.submitted)}% of submitted` },
+          { label: "Delivered", value: kpis.delivered.toLocaleString("en-IN"), sub: `${pct(kpis.delivered, kpis.sent)}% of sent` },
+          { label: "Read",      value: kpis.read.toLocaleString("en-IN"),      sub: `${pct(kpis.read, kpis.delivered)}% of delivered` },
+          { label: "Clicked",   value: kpis.clicked.toLocaleString("en-IN"),   sub: `${pct(kpis.clicked, kpis.delivered)}% of delivered` },
+          { label: "Failed",    value: kpis.failed.toLocaleString("en-IN"),    sub: `${pct(kpis.failed, kpis.submitted)}%` },
+          { label: "Timeout",   value: kpis.timeout.toLocaleString("en-IN"),   sub: `${pct(kpis.timeout, kpis.submitted)}%` },
         ]}
       />
       {dialog()}
@@ -368,12 +395,6 @@ function VoiceSection() {
   const kpis = useMemo(() => computeVoiceKpis(rows), [rows]);
 
   const minutesTotal = Math.round(kpis.totalDurationSec / 60);
-  const avgMmSs = (() => {
-    const s = kpis.avgDurationSec;
-    const mm = Math.floor(s / 60);
-    const ss = String(s % 60).padStart(2, "0");
-    return `${mm}:${ss}`;
-  })();
 
   return (
     <SectionShell
@@ -388,12 +409,14 @@ function VoiceSection() {
         begin(range, () => voiceUsageToCsv(rows), `voice-usage-${start}-to-${end}.csv`)
       }
     >
-      <KpiGrid
+      <KpiRow
+        cols={5}
         items={[
-          { label: "Total calls",   value: kpis.total.toLocaleString("en-IN") },
-          { label: "Completed",     value: kpis.completed.toLocaleString("en-IN"), sub: `${pct(kpis.completed, kpis.total)}%` },
-          { label: "Failed",        value: kpis.failed.toLocaleString("en-IN"), sub: `${pct(kpis.failed, kpis.total)}%` },
-          { label: "Total minutes", value: minutesTotal.toLocaleString("en-IN"), sub: `avg ${avgMmSs} per call` },
+          { label: "Total leads",            value: kpis.totalLeads.toLocaleString("en-IN") },
+          { label: "Total calls (attempted)", value: kpis.attempted.toLocaleString("en-IN"), sub: "includes retries" },
+          { label: "Total calls (completed)", value: kpis.completed.toLocaleString("en-IN"), sub: `${pct(kpis.completed, kpis.attempted)}% of attempted` },
+          { label: "Total calls (failed)",    value: kpis.failed.toLocaleString("en-IN"),    sub: `${pct(kpis.failed, kpis.attempted)}% of attempted` },
+          { label: "Total minutes consumed",  value: minutesTotal.toLocaleString("en-IN"),   sub: "raw talk time" },
         ]}
       />
       {dialog()}

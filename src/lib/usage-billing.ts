@@ -85,9 +85,16 @@ export type WaUsageRow = {
   templateName: string;
   providerMessageId: string;
   source: WaSource;
-  status: "SENT" | "DELIVERED" | "READ" | "REPLIED" | "FAILED";
+  /** Furthest terminal state for billing math.
+   *  SENT = handed to Meta, no delivery receipt yet.
+   *  DELIVERED = Meta confirmed delivery (read/replied/clicked markers stack on top).
+   *  FAILED = Meta confirmed failure. */
+  status: "SENT" | "DELIVERED" | "FAILED";
   sentAt: string;
   lastUpdated: string;
+  /** Set on a subset of DELIVERED rows. */
+  readAt: string | null;
+  repliedAt: string | null;
   /** Pi URL Clicks webhook (bucket wh_wa_url_clicks). First tap only per
    *  message, even for multi-button templates. Blank when the template has
    *  no URL button or when the recipient did not tap. See PICOM-6131. */
@@ -103,7 +110,9 @@ export type SmsUsageRow = {
   templateName: string;
   templateId: string;
   source: SmsSource;
-  status: "SENT" | "DELIVERED" | "FAILED";
+  /** TIMEOUT = operator DLR window closed without a terminal receipt.
+   *  Still billable (SMS billing is submission-based). */
+  status: "SENT" | "DELIVERED" | "FAILED" | "TIMEOUT";
   sentAt: string;
   lastUpdated: string;
   /** Billable unit. Same value as the webhook X-Pi-Credit-Consumed header. */
@@ -118,15 +127,27 @@ export type RcsUsageRow = {
   templateName: string;
   templateId: string;
   source: RcsSource;
-  status: "SENT" | "DELIVERED" | "READ" | "CLICKED" | "FAILED";
+  /** Furthest lifecycle state.
+   *  SUBMITTED = handed to aggregator, no send confirmation yet.
+   *  SENT = aggregator confirmed send attempt on handset.
+   *  DELIVERED = DLR confirmed delivery.
+   *  FAILED = terminal failure.
+   *  TIMEOUT = DLR window closed without a receipt. */
+  status: "SUBMITTED" | "SENT" | "DELIVERED" | "FAILED" | "TIMEOUT";
   sentAt: string;
   lastUpdated: string;
+  /** Set on a subset of DELIVERED rows. */
+  readAt: string | null;
+  clickedAt: string | null;
 };
 
 export type VoiceUsageRow = {
   scheduledAt: string;
   phoneNumber: string;
   customerName: string;
+  /** Stable per-lead identifier. One lead can have multiple call rows
+   *  (retries). Count of distinct values = Total Leads tile. */
+  leadId: string;
   /** Wall-clock talk time in seconds. 0 for calls that didn't connect. */
   durationSec: number;
   source: VoiceSource;
@@ -233,13 +254,18 @@ const WA_TEMPLATES: { name: string; type: WaMessageType }[] = [
   { name: "support_followup",          type: "service" },
 ];
 
+// Furthest terminal state. Read/Replied/Clicked are sub-markers layered on top
+// of DELIVERED rows in the generator.
 const WA_STATUS_MIX: { v: WaUsageRow["status"]; w: number }[] = [
-  { v: "DELIVERED", w: 44 },
-  { v: "READ", w: 32 },
-  { v: "REPLIED", w: 6 },
-  { v: "FAILED", w: 12 },
-  { v: "SENT", w: 6 },
+  { v: "DELIVERED", w: 82 },
+  { v: "FAILED",    w: 12 },
+  { v: "SENT",      w: 6 },
 ];
+// Of DELIVERED rows, ~39% also carry a readAt. Of readAt rows, ~15% go on to
+// reply. These are independent subset markers (Clicked is its own URL-click
+// signal below).
+const WA_READ_RATE = 0.39;
+const WA_REPLIED_RATE_OF_READ = 0.15;
 
 const WA_SOURCE_MIX: { v: WaSource; w: number }[] = [
   { v: "Campaign - CSV Based", w: 40 },
@@ -276,13 +302,23 @@ export function generateWaUsage(startDate: string, endDate: string): WaUsageRow[
       const sent = isoStamp(day, sentMin);
       const settleLatencyMin = status === "FAILED" ? r() * 0.4 : 1 + r() * 60;
       const lastUpdated = isoStamp(day, sentMin + settleLatencyMin);
-      // URL click signal: only on rows that at least reached the recipient
-      // (Delivered/Read/Replied). ~55% of templates carry a URL button and
-      // of delivered-on-those-templates, ~22% get a tap. Mirrors PICOM-6131.
-      const canClick = status === "DELIVERED" || status === "READ" || status === "REPLIED";
+      // Subset markers on top of DELIVERED. Mirrors the semantics the WA
+      // Analytics page already uses: Read/Clicked/Replied are subsets of
+      // Delivered and are independent of each other (a message can be read
+      // and replied, or read and clicked, etc).
+      const delivered = status === "DELIVERED";
+      const readRoll = r();
+      const wasRead = delivered && readRoll < WA_READ_RATE;
+      const readAt = wasRead ? isoStamp(day, sentMin + 1 + r() * 30) : null;
+      const repliedRoll = r();
+      const wasReplied = wasRead && repliedRoll < WA_REPLIED_RATE_OF_READ;
+      const repliedAt = wasReplied ? isoStamp(day, sentMin + 4 + r() * 60) : null;
+      // URL click signal: only on DELIVERED rows. ~55% of templates carry a
+      // URL button and of delivered-on-those-templates, ~22% get a tap.
+      // Mirrors PICOM-6131.
       const templateHasUrlButton = r() < 0.55;
       const clickRoll = r();
-      const didClick = canClick && templateHasUrlButton && clickRoll < 0.22;
+      const didClick = delivered && templateHasUrlButton && clickRoll < 0.22;
       const button = didClick ? WA_URL_BUTTONS[Math.floor(r() * WA_URL_BUTTONS.length)] : null;
       const slug = Math.floor(r() * 2821109907455).toString(36);
       const clickedUrl = button ? button.destBase + slug : null;
@@ -301,6 +337,8 @@ export function generateWaUsage(startDate: string, endDate: string): WaUsageRow[
         status,
         sentAt: sent,
         lastUpdated,
+        readAt,
+        repliedAt,
         clickedUrl,
         clickedUrlLabel,
         urlClickedAt,
@@ -323,9 +361,10 @@ const SMS_TEMPLATES: { name: string; id: string }[] = [
 ];
 
 const SMS_STATUS_MIX: { v: SmsUsageRow["status"]; w: number }[] = [
-  { v: "DELIVERED", w: 82 },
-  { v: "FAILED", w: 10 },
-  { v: "SENT", w: 8 },
+  { v: "DELIVERED", w: 80 },
+  { v: "FAILED",    w: 10 },
+  { v: "SENT",      w: 6 },
+  { v: "TIMEOUT",   w: 4 },
 ];
 
 const SMS_SOURCE_MIX: { v: SmsSource; w: number }[] = [
@@ -390,13 +429,17 @@ const RCS_TEMPLATES: { name: string; id: string }[] = [
   { name: "rcs_statement_text",   id: "tpl_rcs_statement_text" },
 ];
 
+// Furthest lifecycle state. Read/Clicked are sub-markers layered on top of
+// DELIVERED rows in the generator.
 const RCS_STATUS_MIX: { v: RcsUsageRow["status"]; w: number }[] = [
-  { v: "DELIVERED", w: 46 },
-  { v: "READ",      w: 28 },
-  { v: "CLICKED",   w: 8 },
-  { v: "FAILED",    w: 12 },
-  { v: "SENT",      w: 6 },
+  { v: "DELIVERED", w: 68 },
+  { v: "SENT",      w: 10 },
+  { v: "SUBMITTED", w: 6 },
+  { v: "FAILED",    w: 11 },
+  { v: "TIMEOUT",   w: 5 },
 ];
+const RCS_READ_RATE = 0.41;
+const RCS_CLICK_RATE_OF_DELIVERED = 0.12;
 
 const RCS_SOURCE_MIX: { v: RcsSource; w: number }[] = [
   { v: "Campaign - CSV Based", w: 50 },
@@ -421,6 +464,13 @@ export function generateRcsUsage(startDate: string, endDate: string): RcsUsageRo
       const sent = isoStamp(day, sentMin);
       const settleLatencyMin = status === "FAILED" ? r() * 0.3 : 0.5 + r() * 40;
       const lastUpdated = isoStamp(day, sentMin + settleLatencyMin);
+      const delivered = status === "DELIVERED";
+      const readRoll = r();
+      const wasRead = delivered && readRoll < RCS_READ_RATE;
+      const readAt = wasRead ? isoStamp(day, sentMin + 1 + r() * 25) : null;
+      const clickRoll = r();
+      const wasClicked = delivered && clickRoll < RCS_CLICK_RATE_OF_DELIVERED;
+      const clickedAt = wasClicked ? isoStamp(day, sentMin + 3 + r() * 45) : null;
       rows.push({
         recipient: rec.phone,
         agent: a.name,
@@ -432,6 +482,8 @@ export function generateRcsUsage(startDate: string, endDate: string): RcsUsageRo
         status,
         sentAt: sent,
         lastUpdated,
+        readAt,
+        clickedAt,
       });
     }
   }
@@ -464,26 +516,44 @@ const VOICE_FAIL_REASONS: { reason: string; side: string }[] = [
 export function generateVoiceUsage(startDate: string, endDate: string): VoiceUsageRow[] {
   const rows: VoiceUsageRow[] = [];
   const days = daysInRange(startDate, endDate);
+  // Retry model: each day a slice of leads is NOT first-attempt but a retry of
+  // a lead seen earlier in the range. Pick a stable pool of seed lead ids per
+  // day; ~30% of rows reuse an earlier day's lead id (same lead, re-attempt).
+  const leadPoolByDay = new Map<string, string[]>();
   for (const day of days) {
     const r = rng(`voice_${day}`);
     const count = Math.round(DAILY_VOLUME.voice * (0.7 + r() * 0.6));
+    const thisDayLeads: string[] = [];
+    const earlierDays = days.slice(0, days.indexOf(day));
     for (let i = 0; i < count; i++) {
       const rec = pickRecipient(r);
       const source = pickWeighted(r, VOICE_SOURCE_MIX);
-      const failed = r() < 0.1;
+      const failed = r() < 0.18;
       const callStatus: VoiceUsageRow["callStatus"] = failed ? "FAILED" : "COMPLETED";
       const scheduledMin = 9 * 60 + Math.floor(r() * 11 * 60);
       const scheduledAt = isoStamp(day, scheduledMin);
-      // 10..180s for completed, 0 for failed.
       const durationSec = failed ? 0 : Math.round(10 + r() * 170);
-      // updated_at ~= scheduled + duration + some ms settle; keep <= 3 min after schedule.
       const updatedMin = scheduledMin + Math.ceil(durationSec / 60) + (failed ? 1 : 0);
       const updatedAt = isoStamp(day, updatedMin);
       const fail = failed ? VOICE_FAIL_REASONS[Math.floor(r() * VOICE_FAIL_REASONS.length)] : null;
+      // ~30% of rows retry an earlier-day lead; rest are first attempts.
+      let leadId: string;
+      const retryRoll = r();
+      if (retryRoll < 0.30 && earlierDays.length) {
+        const priorDay = earlierDays[Math.floor(r() * earlierDays.length)];
+        const priorPool = leadPoolByDay.get(priorDay) ?? [];
+        leadId = priorPool.length
+          ? priorPool[Math.floor(r() * priorPool.length)]
+          : `lead_${day.replace(/-/g, "")}_${i.toString(36)}`;
+      } else {
+        leadId = `lead_${day.replace(/-/g, "")}_${i.toString(36)}`;
+        thisDayLeads.push(leadId);
+      }
       rows.push({
         scheduledAt,
         phoneNumber: rec.phone,
         customerName: VOICE_CUSTOMERS[Math.floor(r() * VOICE_CUSTOMERS.length)],
+        leadId,
         durationSec,
         source,
         callStatus,
@@ -492,6 +562,7 @@ export function generateVoiceUsage(startDate: string, endDate: string): VoiceUsa
         failureSide: fail?.side ?? "",
       });
     }
+    leadPoolByDay.set(day, thisDayLeads);
   }
   return rows;
 }
@@ -501,111 +572,137 @@ export function generateVoiceUsage(startDate: string, endDate: string): VoiceUsa
 // -----------------------------------------------------------------------------
 
 export type WaKpis = {
-  total: number;
+  /** Count of all outbound rows. The Sent KPI tile. */
   sent: number;
+  /** Count of rows that reached DELIVERED (terminal or further). */
   delivered: number;
+  /** Subset of Delivered where the recipient read the message. */
   read: number;
+  /** Subset of Delivered where the recipient tapped a URL button. */
+  clicked: number;
+  /** Subset of Delivered where the recipient sent a reply. */
   replied: number;
+  /** Rows in FAILED terminal state. */
   failed: number;
-  byType: Record<WaMessageType, number>;
-  /** Count of outbound messages that received at least one URL tap. */
-  urlClicks: number;
+  /** Breakdown of the DELIVERED set by Meta conversation category. */
+  deliveredByType: Record<WaMessageType, number>;
 };
 
 export function computeWaKpis(rows: WaUsageRow[]): WaKpis {
   const kpi: WaKpis = {
-    total: rows.length,
-    sent: 0,
+    sent: rows.length,
     delivered: 0,
     read: 0,
+    clicked: 0,
     replied: 0,
     failed: 0,
-    byType: { marketing: 0, utility: 0, authentication: 0, service: 0 },
-    urlClicks: 0,
+    deliveredByType: { marketing: 0, utility: 0, authentication: 0, service: 0 },
   };
   for (const r of rows) {
-    if (r.status === "SENT") kpi.sent++;
-    else if (r.status === "DELIVERED") kpi.delivered++;
-    else if (r.status === "READ") kpi.read++;
-    else if (r.status === "REPLIED") kpi.replied++;
-    else if (r.status === "FAILED") kpi.failed++;
-    kpi.byType[r.messageType]++;
-    if (r.urlClickedAt) kpi.urlClicks++;
+    if (r.status === "DELIVERED") {
+      kpi.delivered++;
+      kpi.deliveredByType[r.messageType]++;
+      if (r.readAt) kpi.read++;
+      if (r.urlClickedAt) kpi.clicked++;
+      if (r.repliedAt) kpi.replied++;
+    } else if (r.status === "FAILED") {
+      kpi.failed++;
+    }
   }
   return kpi;
 }
 
 export type SmsKpis = {
-  total: number;
+  /** All submitted rows. The Sent KPI tile. */
   sent: number;
   delivered: number;
   failed: number;
-  smsCountTotal: number;
+  timeout: number;
+  /** Σ sms_count across every row regardless of status. */
+  billableSmsCount: number;
 };
 
 export function computeSmsKpis(rows: SmsUsageRow[]): SmsKpis {
-  const kpi: SmsKpis = { total: rows.length, sent: 0, delivered: 0, failed: 0, smsCountTotal: 0 };
+  const kpi: SmsKpis = {
+    sent: rows.length,
+    delivered: 0,
+    failed: 0,
+    timeout: 0,
+    billableSmsCount: 0,
+  };
   for (const r of rows) {
-    if (r.status === "SENT") kpi.sent++;
-    else if (r.status === "DELIVERED") kpi.delivered++;
+    if (r.status === "DELIVERED") kpi.delivered++;
     else if (r.status === "FAILED") kpi.failed++;
-    kpi.smsCountTotal += r.smsCount;
+    else if (r.status === "TIMEOUT") kpi.timeout++;
+    kpi.billableSmsCount += r.smsCount;
   }
   return kpi;
 }
 
 export type RcsKpis = {
-  total: number;
+  /** All rows handed to the aggregator. Outermost superset. */
+  submitted: number;
+  /** Rows that advanced past SUBMITTED (SENT, DELIVERED, read-markers). */
   sent: number;
+  /** Rows that reached DELIVERED. */
   delivered: number;
+  /** Subset of Delivered where the recipient read. */
   read: number;
+  /** Subset of Delivered where the recipient tapped a card. */
   clicked: number;
   failed: number;
-  byProvider: Record<RcsUsageRow["provider"], number>;
+  timeout: number;
 };
 
 export function computeRcsKpis(rows: RcsUsageRow[]): RcsKpis {
   const kpi: RcsKpis = {
-    total: rows.length,
+    submitted: rows.length,
     sent: 0,
     delivered: 0,
     read: 0,
     clicked: 0,
     failed: 0,
-    byProvider: { JIO: 0, NETCORE: 0 },
+    timeout: 0,
   };
   for (const r of rows) {
-    if (r.status === "SENT") kpi.sent++;
-    else if (r.status === "DELIVERED") kpi.delivered++;
-    else if (r.status === "READ") kpi.read++;
-    else if (r.status === "CLICKED") kpi.clicked++;
-    else if (r.status === "FAILED") kpi.failed++;
-    kpi.byProvider[r.provider]++;
+    // Lifecycle ladder: anything beyond SUBMITTED counts as Sent.
+    if (r.status === "SENT" || r.status === "DELIVERED") kpi.sent++;
+    if (r.status === "DELIVERED") {
+      kpi.delivered++;
+      if (r.readAt) kpi.read++;
+      if (r.clickedAt) kpi.clicked++;
+    }
+    if (r.status === "FAILED") kpi.failed++;
+    if (r.status === "TIMEOUT") kpi.timeout++;
   }
   return kpi;
 }
 
 export type VoiceKpis = {
-  total: number;
+  /** Count of distinct lead_id values. */
+  totalLeads: number;
+  /** All call rows. Attempted >= Leads due to retries. */
+  attempted: number;
   completed: number;
   failed: number;
   totalDurationSec: number;
-  avgDurationSec: number;
 };
 
 export function computeVoiceKpis(rows: VoiceUsageRow[]): VoiceKpis {
+  const leads = new Set<string>();
   let completed = 0, failed = 0, dur = 0;
   for (const r of rows) {
+    leads.add(r.leadId);
     if (r.callStatus === "COMPLETED") completed++;
     else failed++;
     dur += r.durationSec;
   }
   return {
-    total: rows.length,
+    totalLeads: leads.size,
+    attempted: rows.length,
     completed,
     failed,
     totalDurationSec: dur,
-    avgDurationSec: completed ? Math.round(dur / completed) : 0,
   };
 }
 
@@ -634,34 +731,39 @@ export function waUsageToCsv(rows: WaUsageRow[]): string {
     "waba_id",
     "phone_number_id",
     "country",
-    "message_type",
     "template_name",
     "provider_message_id",
     "source",
     "status",
     "sent_at",
     "last_updated",
+    "read_at",
+    "replied_at",
     // URL click triplet, matches PICOM-6131. Finance uses it for ROI
     // reconciliation; blank for rows without a URL button or without a tap.
     "clicked_url",
     "clicked_url_label",
     "url_clicked_at",
+    // Appended column. Meta conversation category per PICOM-7547.
+    "message_type",
   ];
   const body = rows.map((r) => [
     phoneCsvCell(r.recipient),
     r.wabaId,
     r.phoneNumberId,
     r.country,
-    r.messageType,
     r.templateName,
     r.providerMessageId,
     r.source,
     r.status,
     r.sentAt,
     r.lastUpdated,
+    r.readAt ?? "",
+    r.repliedAt ?? "",
     r.clickedUrl ?? "",
     r.clickedUrlLabel ?? "",
     r.urlClickedAt ?? "",
+    r.messageType,
   ]);
   return toCsv(head, body);
 }
@@ -706,6 +808,8 @@ export function rcsUsageToCsv(rows: RcsUsageRow[]): string {
     "status",
     "sent_at",
     "last_updated",
+    "read_at",
+    "clicked_at",
   ];
   const body = rows.map((r) => [
     phoneCsvCell(r.recipient),
@@ -718,6 +822,8 @@ export function rcsUsageToCsv(rows: RcsUsageRow[]): string {
     r.status,
     r.sentAt,
     r.lastUpdated,
+    r.readAt ?? "",
+    r.clickedAt ?? "",
   ]);
   return toCsv(head, body);
 }
@@ -727,6 +833,7 @@ export function voiceUsageToCsv(rows: VoiceUsageRow[]): string {
     "scheduled_at",
     "phone_number",
     "customer_name",
+    "lead_id",
     "duration_sec",
     "source",
     "call_status",
@@ -738,6 +845,7 @@ export function voiceUsageToCsv(rows: VoiceUsageRow[]): string {
     r.scheduledAt,
     phoneCsvCell(r.phoneNumber),
     r.customerName,
+    r.leadId,
     r.durationSec,
     r.source,
     r.callStatus,
