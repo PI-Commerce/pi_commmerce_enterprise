@@ -15,7 +15,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { GetCurlDialog } from "@/components/integrations/GetCurlDialog";
 import { smsToCurlTemplate } from "@/lib/template-send";
-import { SendTestDialog, SendTestPanel } from "@/components/studio/SendTestDialog";
+import { SendTestDialog, SendTestButton } from "@/components/studio/SendTestDialog";
 import { smsTestGate, smsTestTarget } from "@/lib/template-test";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -639,15 +639,6 @@ function SmsTemplateForm({ config, initial, existing, onCancel, onSave }: {
           <div className="lg:sticky lg:top-0 lg:self-start">
             <p className="mb-3 text-center text-[12px] font-medium uppercase tracking-wide text-muted-foreground">Preview</p>
             <SmsPreview senderId={senderId} content={fillSmsVariables(content, namedValues(vars))} flash={isFlashType(smsType)} />
-            <SendTestPanel
-              gate={testGate}
-              onSend={() => setTestDraft({
-                id: id.trim(), name: name.trim(), smsType, category: category as SmsCategory,
-                peId: peId.trim(), senderId: senderId.trim(), content: content.trim(),
-                createdAt: initial?.createdAt ?? todayLabel(),
-              })}
-              note={initial ? "Sends this template to up to 5 phones from its sender ID." : "Test before you save: the operator rejects the message if it doesn't match your DLT registration."}
-            />
             <LinksPreview
               links={smsPreviewLinks(fillSmsVariables(content, namedValues(vars)))}
               emptyHint="No links. Any link you add must be whitelisted on your DLT portal."
@@ -656,7 +647,22 @@ function SmsTemplateForm({ config, initial, existing, onCancel, onSave }: {
         </div>
       </div>
 
+      {/* Send test bottom right. SMS can be tested before saving: the DLT record
+          already exists, and the operator rejects anything that doesn't match it. */}
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-background px-8 py-3">
+        {!initial && (
+          <p className="mr-auto text-[11.5px] text-muted-foreground">
+            Test before you add it: the operator rejects the message if it doesn't match your DLT registration.
+          </p>
+        )}
+        <SendTestButton
+          gate={testGate}
+          onSend={() => setTestDraft({
+            id: id.trim(), name: name.trim(), smsType, category: category as SmsCategory,
+            peId: peId.trim(), senderId: senderId.trim(), content: content.trim(),
+            createdAt: initial?.createdAt ?? todayLabel(),
+          })}
+        />
         <Button variant="ghost" size="sm" onClick={onCancel} className="h-9 text-xs">Cancel</Button>
         <Button size="sm" onClick={submit} className="h-9 text-xs">
           {initial ? "Save changes" : "Add to registry"}

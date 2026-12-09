@@ -19,7 +19,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { GetCurlDialog } from "@/components/integrations/GetCurlDialog";
 import { waToCurlTemplate } from "@/lib/template-send";
-import { SendTestDialog, SendTestPanel } from "@/components/studio/SendTestDialog";
+import { SendTestDialog, SendTestButton } from "@/components/studio/SendTestDialog";
 import { waTestGate, waTestTarget } from "@/lib/template-test";
 import { useAllWabas } from "@/lib/waba-store";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
@@ -482,9 +482,9 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
   const [header, setHeader] = useState(initial?.header ?? "");
   const [headerParam, setHeaderParam] = useState("");
   const [body, setBody] = useState(initial?.body ?? "");
-  // A copy from Explore arrives with variables; pre-fill realistic samples.
+  // An opened template or a copy from Explore arrives with variables; pre-fill realistic samples.
   const [params, setParams] = useState<string[]>(() =>
-    isCopy ? Array.from({ length: variableCount(initial?.body ?? "") }, (_, i) => WA_SAMPLES[i] ?? "sample") : [],
+    initial ? Array.from({ length: variableCount(initial?.body ?? "") }, (_, i) => WA_SAMPLES[i] ?? "sample") : [],
   );
   const [footer, setFooter] = useState(initial?.footer ?? "");
   const [buttons, setButtons] = useState<TemplateButton[]>(initial?.buttons ?? []);
@@ -623,12 +623,10 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
   const buttonErrors = isAuth ? [] : [...buttonRuleErrors(buttons), ...buttonFieldErrors(buttons)];
   const hasErrors = Object.keys(errors).length > 0 || buttonErrors.length > 0;
 
-  // Send test sends the approved version as-is, so it needs an Approved template
-  // opened without unsaved edits.
-  const snapshot = JSON.stringify({ category, language, name, format, header, body, footer, buttons, media: media?.url ?? null, authSecurity, authExpiry });
-  const initialSnapshot = useRef(snapshot);
-  const dirty = snapshot !== initialSnapshot.current;
-  const testGate = waTestGate(initial?.status, { isNew: !initial || isCopy, dirty });
+  // An Approved template opens read-only as "View Template" (as in production),
+  // and so does one in review with Meta. Drafts and rejected ones stay editable.
+  const readOnly = !!initial && !isCopy && (initial.status === "Approved" || initial.status === "Pending");
+  const testGate = waTestGate(initial?.status, { isNew: !initial || isCopy });
   const [testOpen, setTestOpen] = useState(false);
 
   const submit = () => {
@@ -679,14 +677,15 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
           <span className="hidden sm:inline">WhatsApp Business</span>
         </button>
         <span className="text-muted-foreground/40">/</span>
-        <span className="truncate text-[13.5px] font-medium">{initial && !isCopy ? "Edit Template" : "Create Template"}</span>
+        <span className="truncate text-[13.5px] font-medium">{readOnly ? "View Template" : initial && !isCopy ? "Edit Template" : "Create Template"}</span>
+        {readOnly && initial && <StatusTag status={initial.status} />}
       </header>
 
       {/* Scrollable middle */}
       <div className="min-h-0 flex-1 overflow-y-auto px-8 py-5">
         <div className="mx-auto grid max-w-6xl gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-          {/* Form column */}
-          <div className="space-y-4">
+          {/* Form column (a disabled fieldset makes every control read-only in View) */}
+          <fieldset disabled={readOnly} className="min-w-0 space-y-4">
           {/* Basic information */}
           <Card title="Basic Information">
             <div className="grid gap-4 sm:grid-cols-2">
@@ -855,7 +854,7 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
               <p className="mb-2 text-[12.5px] font-medium">Body <span className="text-destructive">*</span></p>
               {/* AI Assist: drafts / refines the body as a suggestion, fills the
                   variable samples Meta needs, and runs WhatsApp's copy rules. */}
-              <div className="mb-2.5">
+              <div className={readOnly ? "hidden" : "mb-2.5"}>
                 <WhatsAppAiAssist
                   current={body}
                   category={category || undefined}
@@ -1040,7 +1039,7 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
             </div>
           </Card>
           )}
-          </div>
+          </fieldset>
 
           {/* Preview column */}
           <div className="lg:sticky lg:top-0 lg:self-start">
@@ -1056,11 +1055,6 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
               buttons={isAuth ? [] : buttons.filter((b) => b.text.trim())}
               copyCode={isAuth}
             />
-            <SendTestPanel
-              gate={testGate}
-              onSend={() => setTestOpen(true)}
-              note="Sends this approved template to up to 5 phones, from a number you pick."
-            />
             {!isAuth && (
               <LinksPreview
                 links={waPreviewLinks(fillVariables(body, params), buttons)}
@@ -1072,10 +1066,27 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
       </div>
 
       {/* Fixed action footer */}
+      {/* Send test lives bottom right with the page's other actions: the primary
+          action when viewing an approved template, greyed out with the reason otherwise. */}
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-background px-8 py-3">
-        <Button variant="ghost" size="sm" onClick={onCancel} className="h-9 text-xs">Cancel</Button>
-        <Button variant="outline" size="sm" onClick={() => onSave(build("Draft"))} disabled={!name} className="h-9 text-xs">Save as Draft</Button>
-        <Button size="sm" onClick={submit} className="h-9 text-xs">Submit Template</Button>
+        {readOnly ? (
+          <>
+            <p className="mr-auto text-[11.5px] text-muted-foreground">
+              {initial?.status === "Approved"
+                ? "Approved by Meta, so it can't be edited. To change it, clone it and submit the copy."
+                : "In review with Meta, so it can't be edited until Meta responds."}
+            </p>
+            <Button variant="ghost" size="sm" onClick={onCancel} className="h-9 text-xs">Close</Button>
+            <SendTestButton gate={testGate} onSend={() => setTestOpen(true)} primary />
+          </>
+        ) : (
+          <>
+            {initial && !isCopy && <SendTestButton gate={testGate} onSend={() => setTestOpen(true)} />}
+            <Button variant="ghost" size="sm" onClick={onCancel} className="h-9 text-xs">Cancel</Button>
+            <Button variant="outline" size="sm" onClick={() => onSave(build("Draft"))} disabled={!name} className="h-9 text-xs">Save as Draft</Button>
+            <Button size="sm" onClick={submit} className="h-9 text-xs">Submit Template</Button>
+          </>
+        )}
       </div>
       <WaSendTestDialog template={testOpen ? initial : null} onClose={() => setTestOpen(false)} />
     </div>

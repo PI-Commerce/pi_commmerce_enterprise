@@ -7,7 +7,7 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Checkbox } from "@/components/ui/checkbox";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -16,7 +16,7 @@ import { MediaSlotField, type MediaValue } from "@/components/studio/MediaSlotFi
 import type { MediaSlotSpec } from "@/lib/media-specs";
 import {
   TEST_DAILY_LIMIT, TEST_MAX_RECIPIENTS, cooldownLeft, formatTestNumber, inPromoSmsWindow,
-  liveSendOn, normalizeTestNumber, saveTestNumbers, sendTest, useTestState,
+  liveSendOn, normalizeTestNumber, sendTest, useTestState,
   type TestGate, type TestStep, type TestTarget,
 } from "@/lib/template-test";
 
@@ -52,7 +52,6 @@ export function SendTestDialog({
   const [recipients, setRecipients] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [draftError, setDraftError] = useState<string | null>(null);
-  const [saveNew, setSaveNew] = useState(true);
   const [values, setValues] = useState<Record<string, string>>({});
   const [media, setMedia] = useState<MediaValue | null>(null);
   const [results, setResults] = useState<Record<string, TestStep[]> | null>(null);
@@ -69,7 +68,6 @@ export function SendTestDialog({
     setRecipients(st.lastRecipients.slice(0, TEST_MAX_RECIPIENTS));
     setDraft("");
     setDraftError(null);
-    setSaveNew(true);
     setValues(Object.fromEntries(target.variables.map((v) => [v.key, v.sample])));
     setMedia(defaultMedia ?? null);
     setResults(null);
@@ -90,8 +88,6 @@ export function SendTestDialog({
   const left = Math.max(0, TEST_DAILY_LIMIT - st.usedToday);
   const sender = target.senders.find((s) => s.id === senderId);
   const live = senderId ? liveSendOn(senderId) : undefined;
-  const savedSet = new Set(st.saved.map((s) => s.e164));
-  const unsavedPicked = recipients.filter((r) => !savedSet.has(r));
 
   const addDraft = () => {
     const parsed = normalizeTestNumber(draft);
@@ -102,8 +98,6 @@ export function SendTestDialog({
     setDraft("");
     setDraftError(null);
   };
-  const toggleSaved = (e164: string) =>
-    setRecipients((r) => (r.includes(e164) ? r.filter((x) => x !== e164) : r.length >= TEST_MAX_RECIPIENTS ? r : [...r, e164]));
 
   // Everything that stops the send, in plain words.
   const blockers: string[] = [];
@@ -130,7 +124,6 @@ export function SendTestDialog({
 
   const send = () => {
     if (blockers.length) return;
-    if (saveNew && unsavedPicked.length) saveTestNumbers(unsavedPicked);
     setSentAt(Date.now());
     setResults(sendTest(target, recipients, senderId));
   };
@@ -192,11 +185,9 @@ export function SendTestDialog({
                   {recipients.length > 0 && (
                     <div className="mb-2 flex flex-wrap gap-1.5">
                       {recipients.map((r) => {
-                        const saved = st.saved.find((s) => s.e164 === r);
                         return (
                           <span key={r} className="inline-flex items-center gap-1.5 rounded-full border border-primary/30 bg-primary/10 py-0.5 pl-2.5 pr-1 text-[12px] text-foreground">
                             <span className="font-mono">{formatTestNumber(r)}</span>
-                            {saved?.label && <span className="text-[10.5px] text-muted-foreground">{saved.label}</span>}
                             <button type="button" aria-label={`Remove ${formatTestNumber(r)}`} onClick={() => setRecipients((x) => x.filter((n) => n !== r))} className="grid h-4 w-4 place-items-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground">
                               <X className="h-3 w-3" />
                             </button>
@@ -221,39 +212,7 @@ export function SendTestDialog({
                   {draftError ? (
                     <p className="mt-1 text-[11px] text-destructive">{draftError}</p>
                   ) : (
-                    <p className="mt-1 text-[11px] text-muted-foreground">India (+91) by default. Add the country code for other countries.</p>
-                  )}
-                  {st.saved.length > 0 && (
-                    <div className="mt-3">
-                      <p className="mb-1.5 text-[10.5px] font-medium uppercase tracking-wide text-muted-foreground">Saved test numbers</p>
-                      <div className="flex flex-wrap gap-1.5">
-                        {st.saved.map((s) => {
-                          const on = recipients.includes(s.e164);
-                          return (
-                            <button
-                              key={s.id}
-                              type="button"
-                              onClick={() => toggleSaved(s.e164)}
-                              disabled={!on && recipients.length >= TEST_MAX_RECIPIENTS}
-                              className={cn(
-                                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[11.5px] transition-colors disabled:opacity-40",
-                                on ? "border-primary/40 bg-primary/10 text-foreground" : "border-border bg-background text-muted-foreground hover:border-foreground/25 hover:text-foreground",
-                              )}
-                            >
-                              {on ? <Check className="h-3 w-3 text-primary" /> : <Plus className="h-3 w-3" />}
-                              <span className="font-mono">{formatTestNumber(s.e164)}</span>
-                              {s.label && <span className="text-[10.5px] opacity-70">{s.label}</span>}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                  {unsavedPicked.length > 0 && (
-                    <label className="mt-2.5 flex items-center gap-2 text-[11.5px] text-muted-foreground">
-                      <Checkbox checked={saveNew} onCheckedChange={(v) => setSaveNew(v === true)} />
-                      Save {unsavedPicked.length === 1 ? "this number" : "these numbers"} for next time
-                    </label>
+                    <p className="mt-1 text-[11px] text-muted-foreground">Press Enter after each number. India (+91) by default; add the country code for others.</p>
                   )}
                 </Section>
 
@@ -422,31 +381,33 @@ function TestResults({ results, sentAt, now }: { results: Record<string, TestSte
   );
 }
 
-/* ------------------------- Builder: "Test on a phone" ---------------------- */
+/* --------------------------- Builder footer button ------------------------- */
 
 /**
- * The Send test entry under a builder's phone preview. Enabled only when the
- * template can be sent; otherwise greyed out with the reason.
+ * Send test in a builder's bottom-right action footer. Enabled only when the
+ * template can be sent; otherwise greyed out, with the reason on hover.
  */
-export function SendTestPanel({ gate, onSend, note }: { gate: TestGate; onSend: () => void; note: string }) {
-  const st = useTestState();
-  const left = Math.max(0, TEST_DAILY_LIMIT - st.usedToday);
+export function SendTestButton({ gate, onSend, primary = false }: { gate: TestGate; onSend: () => void; primary?: boolean }) {
+  const button = (
+    <Button
+      size="sm"
+      variant={primary && gate.ok ? "default" : "outline"}
+      className="h-9 gap-1.5 text-xs"
+      disabled={!gate.ok}
+      onClick={onSend}
+    >
+      <FlaskConical className="h-3.5 w-3.5" /> Send test
+    </Button>
+  );
+  if (gate.ok) return button;
   return (
-    <div className={cn("mx-auto mt-4 w-full max-w-[320px] rounded-xl border p-3", gate.ok ? "border-primary/25 bg-primary/[0.04]" : "border-dashed border-border bg-muted/20")}>
-      <div className="flex items-start gap-2.5">
-        <span className={cn("mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg", gate.ok ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground")}>
-          <FlaskConical className="h-3.5 w-3.5" />
-        </span>
-        <div className="min-w-0 flex-1">
-          <p className={cn("text-[12.5px] font-medium", gate.ok ? "text-foreground" : "text-muted-foreground")}>Test on a phone</p>
-          <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
-            {gate.ok ? `${note} ${left} of ${TEST_DAILY_LIMIT} free tests left today.` : gate.reason}
-          </p>
-        </div>
-      </div>
-      <Button size="sm" variant={gate.ok ? "default" : "outline"} className="mt-2.5 h-8 w-full gap-1.5 text-xs" disabled={!gate.ok} onClick={onSend}>
-        <FlaskConical className="h-3.5 w-3.5" /> Send test
-      </Button>
-    </div>
+    <TooltipProvider delayDuration={100}>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <span tabIndex={0} className="inline-flex cursor-not-allowed">{button}</span>
+        </TooltipTrigger>
+        <TooltipContent side="top" className="max-w-64 text-[11.5px] leading-snug">{gate.reason}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }

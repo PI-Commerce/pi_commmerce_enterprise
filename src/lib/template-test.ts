@@ -7,8 +7,9 @@
  *    {@link smsTestGate}). WhatsApp and RCS only once Approved (the channel
  *    rejects anything else); SMS as soon as its DLT record is complete, because
  *    a Pi Commerce SMS template is always a copy of a DLT-registered one.
- *  - Up to {@link TEST_MAX_RECIPIENTS} numbers per test, {@link TEST_DAILY_LIMIT}
- *    free test messages per workspace per day, and a short cooldown per number.
+ *  - Up to {@link TEST_MAX_RECIPIENTS} typed numbers per test (no saved list),
+ *    {@link TEST_DAILY_LIMIT} free test messages per workspace per day, and a
+ *    short cooldown per number.
  *  - Test messages are not recorded anywhere a merchant reads: no analytics,
  *    no Inbox thread, no lead, no webhook. Only the daily count is kept.
  *
@@ -42,22 +43,20 @@ const WA_MARKETING_PER_NUMBER = 3;
 
 export type TestGate = { ok: true } | { ok: false; reason: string };
 
-/** WhatsApp: only an Approved template, opened without unsaved edits. */
-export function waTestGate(status: TemplateStatus | undefined, opts: { isNew?: boolean; dirty?: boolean } = {}): TestGate {
+/** WhatsApp: only an Approved template (it opens read-only, so it's always the approved version). */
+export function waTestGate(status: TemplateStatus | undefined, opts: { isNew?: boolean } = {}): TestGate {
   if (opts.isNew || !status) return { ok: false, reason: "Available once Meta approves this template." };
   if (status === "Draft") return { ok: false, reason: "Submit this draft and get it approved to test it." };
   if (status === "Pending") return { ok: false, reason: "In review with Meta. You can test it once it's approved." };
   if (status === "Rejected") return { ok: false, reason: "Meta rejected this template, so it can't be sent." };
-  if (opts.dirty) return { ok: false, reason: "You have unsaved edits. A test sends the approved version: save and get the edits approved to test them." };
   return { ok: true };
 }
 
-/** RCS: only an Approved template, opened without unsaved edits. */
-export function rcsTestGate(status: RcsApprovalStatus | undefined, opts: { isNew?: boolean; dirty?: boolean } = {}): TestGate {
+/** RCS: only an Approved template (it opens read-only, so it's always the approved version). */
+export function rcsTestGate(status: RcsApprovalStatus | undefined, opts: { isNew?: boolean } = {}): TestGate {
   if (opts.isNew || !status) return { ok: false, reason: "Available once this template is approved." };
   if (status === "Pending") return { ok: false, reason: "Waiting for approval. You can test it once it's approved." };
   if (status === "Rejected") return { ok: false, reason: "This template was rejected, so it can't be sent." };
-  if (opts.dirty) return { ok: false, reason: "You have unsaved edits. A test sends the approved version: save and get the edits approved to test them." };
   return { ok: true };
 }
 
@@ -222,26 +221,18 @@ export function formatTestNumber(e164: string): string {
 
 /* ------------------------------ Workspace state ---------------------------- */
 
-export type SavedTestNumber = { id: string; e164: string; label?: string };
-
 type State = {
-  saved: SavedTestNumber[];
   /** Test messages sent today (the only thing kept about a test). */
   usedToday: number;
   lastSent: Record<string, number>;
   marketingToday: Record<string, number>;
-  /** The numbers picked last time, so the next test starts from them. */
+  /** Numbers used in the last test, kept in the browser for this session only. */
   lastRecipients: string[];
   /** Last WhatsApp sender used for a test. */
   lastWaSender?: string;
 };
 
 let state: State = {
-  saved: [
-    { id: "tn_1", e164: "+919810011223", label: "QA Android" },
-    { id: "tn_2", e164: "+918879012345", label: "Ops iPhone" },
-    { id: "tn_3", e164: "+919004455667", label: "Marketing lead" },
-  ],
   usedToday: 4,
   lastSent: {},
   marketingToday: {},
@@ -254,21 +245,6 @@ const getState = () => state;
 
 export function useTestState(): State {
   return useSyncExternalStore(subscribe, getState, getState);
-}
-
-export function saveTestNumbers(e164s: string[]) {
-  const fresh = e164s.filter((n) => !state.saved.some((s) => s.e164 === n));
-  if (!fresh.length) return;
-  state = {
-    ...state,
-    saved: [...state.saved, ...fresh.map((e164, i) => ({ id: `tn_${Date.now().toString(36)}_${i}`, e164 }))],
-  };
-  emit();
-}
-
-export function removeSavedTestNumber(id: string) {
-  state = { ...state, saved: state.saved.filter((s) => s.id !== id) };
-  emit();
 }
 
 /** Seconds left before this number can be tested again (0 = ready). */

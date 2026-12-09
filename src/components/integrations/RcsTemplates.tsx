@@ -9,7 +9,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { GetCurlDialog } from "@/components/integrations/GetCurlDialog";
 import { rcsToCurlTemplate } from "@/lib/template-send";
-import { SendTestDialog, SendTestPanel } from "@/components/studio/SendTestDialog";
+import { SendTestDialog, SendTestButton } from "@/components/studio/SendTestDialog";
 import { rcsTestGate, rcsTestTarget } from "@/lib/template-test";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -505,11 +505,9 @@ function RcsTemplateForm({ config, initial, isCopy = false, existing, onCancel, 
 
   const agent = agentById(config, agentId);
 
-  // Send test sends the approved version as-is: Approved and no unsaved edits.
-  const snapshot = JSON.stringify({ agentId, name, type, title, body, media, buttons });
-  const initialSnapshot = useRef(snapshot);
-  const dirty = snapshot !== initialSnapshot.current;
-  const testGate = rcsTestGate(initial?.approvalStatus, { isNew: !initial || isCopy, dirty });
+  // Approved and in-review templates open read-only ("View Template"), like WhatsApp.
+  const readOnly = !!initial && !isCopy && (initial.approvalStatus === "Approved" || initial.approvalStatus === "Pending");
+  const testGate = rcsTestGate(initial?.approvalStatus, { isNew: !initial || isCopy });
   const [testOpen, setTestOpen] = useState(false);
 
   return (
@@ -523,13 +521,14 @@ function RcsTemplateForm({ config, initial, isCopy = false, existing, onCancel, 
           <span className="hidden sm:inline">RCS</span>
         </button>
         <span className="text-muted-foreground/40">/</span>
-        <span className="truncate text-[13.5px] font-medium">{initial && !isCopy ? "Edit Template" : "Add RCS Template"}</span>
+        <span className="truncate text-[13.5px] font-medium">{readOnly ? "View Template" : initial && !isCopy ? "Edit Template" : "Add RCS Template"}</span>
+        {readOnly && initial && <StatusTag status={initial.approvalStatus} />}
       </header>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-8 py-5">
         <div className="mx-auto grid max-w-6xl gap-5 lg:grid-cols-[minmax(0,1fr)_360px]">
-          {/* Form column */}
-          <div className="space-y-4">
+          {/* Form column (a disabled fieldset makes every control read-only in View) */}
+          <fieldset disabled={readOnly} className="min-w-0 space-y-4">
             <div className="flex items-start gap-2 rounded-lg border border-dashed border-border bg-muted/30 px-3 py-2.5 text-[11.5px] text-muted-foreground">
               <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
               <span>
@@ -712,7 +711,7 @@ function RcsTemplateForm({ config, initial, isCopy = false, existing, onCancel, 
             <Card title="Message">
               {/* RCS AI Assist: named {{variables}}; for a rich card it drafts the
                   title and the description together, within RBM's limits. */}
-              <div className="mb-3">
+              <div className={readOnly ? "hidden" : "mb-3"}>
                 <AiCopyAssist
                   channel="rcs"
                   current={body}
@@ -798,7 +797,7 @@ function RcsTemplateForm({ config, initial, isCopy = false, existing, onCancel, 
                 )}
               </div>
             </Card>
-          </div>
+          </fieldset>
 
           {/* Preview column */}
           <div className="lg:sticky lg:top-0 lg:self-start">
@@ -811,11 +810,6 @@ function RcsTemplateForm({ config, initial, isCopy = false, existing, onCancel, 
               media={media}
               buttons={buttons}
             />
-            <SendTestPanel
-              gate={testGate}
-              onSend={() => setTestOpen(true)}
-              note={`Sends this approved template to up to 5 phones from ${agent?.name ?? "its agent"}.`}
-            />
             <LinksPreview
               links={rcsPreviewLinks(fillRcsVariables(body, namedValues(vars)), buttons, namedValues(vars))}
               emptyHint="No links yet. Open URL buttons show here, resolved with sample values."
@@ -825,8 +819,23 @@ function RcsTemplateForm({ config, initial, isCopy = false, existing, onCancel, 
       </div>
 
       <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border bg-background px-8 py-3">
-        <Button variant="ghost" size="sm" onClick={onCancel} className="h-9 text-xs">Cancel</Button>
-        <Button size="sm" onClick={submit} className="h-9 text-xs">{initial && !isCopy ? "Save changes" : "Submit for approval"}</Button>
+        {readOnly ? (
+          <>
+            <p className="mr-auto text-[11.5px] text-muted-foreground">
+              {initial?.approvalStatus === "Approved"
+                ? "Approved, so it can't be edited. To change it, clone it and submit the copy for approval."
+                : "Waiting for approval, so it can't be edited until the provider responds."}
+            </p>
+            <Button variant="ghost" size="sm" onClick={onCancel} className="h-9 text-xs">Close</Button>
+            <SendTestButton gate={testGate} onSend={() => setTestOpen(true)} primary />
+          </>
+        ) : (
+          <>
+            {initial && !isCopy && <SendTestButton gate={testGate} onSend={() => setTestOpen(true)} />}
+            <Button variant="ghost" size="sm" onClick={onCancel} className="h-9 text-xs">Cancel</Button>
+            <Button size="sm" onClick={submit} className="h-9 text-xs">{initial && !isCopy ? "Save changes" : "Submit for approval"}</Button>
+          </>
+        )}
       </div>
       <RcsSendTestDialog config={config} template={testOpen ? initial : null} onClose={() => setTestOpen(false)} />
     </div>
