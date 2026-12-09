@@ -33,7 +33,7 @@ import { useTemplateHandoff, takeTemplateHandoff } from "@/lib/template-handoff"
 import { MediaSlotField, mediaValueErrors, type MediaValue } from "@/components/studio/MediaSlotField";
 import { LinksPreview, linksInText, type PreviewLink } from "@/components/studio/LinksPreview";
 import { AiCopyAssist } from "@/components/studio/ai/AiCopyAssist";
-import { WA_SAMPLES, namedValues } from "@/components/studio/preview-bits";
+import { WA_SAMPLES, namedValues, waSampleFor } from "@/components/studio/preview-bits";
 import { waSlotFor, WA_LINK_RULES } from "@/lib/media-specs";
 import { draftCopy, draftVariableNames } from "@/lib/studio-ai";
 import {
@@ -275,7 +275,7 @@ function TemplateList({ templates, onCreate, onEdit, onClone, onDelete }: {
                       <MoreHorizontal className="h-4 w-4" />
                     </span>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-48">
+                  <DropdownMenuContent align="end" className="w-52">
                     <DropdownMenuItem onSelect={() => onEdit(t)}>
                       <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
                     </DropdownMenuItem>
@@ -289,7 +289,7 @@ function TemplateList({ templates, onCreate, onEdit, onClone, onDelete }: {
                         sends Approved templates, so it's greyed out until then. */}
                     <DropdownMenuItem disabled={t.status !== "Approved"} onSelect={() => setTestFor(t)}>
                       <FlaskConical className="mr-2 h-3.5 w-3.5" /> Send test
-                      {t.status !== "Approved" && <span className="ml-auto pl-2 text-[10px]">After approval</span>}
+                      {t.status !== "Approved" && <span className="ml-auto whitespace-nowrap pl-3 text-[10px]">After approval</span>}
                     </DropdownMenuItem>
                     {/* Send broadcast: deep-links to /broadcasts with the create
                         modal pre-opened and this template pre-selected. Only
@@ -484,7 +484,7 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
   const [body, setBody] = useState(initial?.body ?? "");
   // An opened template or a copy from Explore arrives with variables; pre-fill realistic samples.
   const [params, setParams] = useState<string[]>(() =>
-    initial ? Array.from({ length: variableCount(initial?.body ?? "") }, (_, i) => WA_SAMPLES[i] ?? "sample") : [],
+    initial ? Array.from({ length: variableCount(initial?.body ?? "") }, (_, i) => waSampleFor(initial.body, i + 1)) : [],
   );
   const [footer, setFooter] = useState(initial?.footer ?? "");
   const [buttons, setButtons] = useState<TemplateButton[]>(initial?.buttons ?? []);

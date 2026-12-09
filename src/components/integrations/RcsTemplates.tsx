@@ -248,13 +248,13 @@ function RcsTemplateList({ config, templates, onCreate, onEdit, onClone, onDelet
                             <MoreHorizontal className="h-4 w-4" />
                           </span>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-48">
+                        <DropdownMenuContent align="end" className="w-52">
                           <DropdownMenuItem onSelect={() => onEdit(t)}><Pencil className="mr-2 h-3.5 w-3.5" /> Edit</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => onClone(t)}><CopyPlus className="mr-2 h-3.5 w-3.5" /> Clone</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => setCurlFor(t)}><Terminal className="mr-2 h-3.5 w-3.5" /> Get Curl</DropdownMenuItem>
                           <DropdownMenuItem disabled={t.approvalStatus !== "Approved"} onSelect={() => setTestFor(t)}>
                             <FlaskConical className="mr-2 h-3.5 w-3.5" /> Send test
-                            {t.approvalStatus !== "Approved" && <span className="ml-auto pl-2 text-[10px]">After approval</span>}
+                            {t.approvalStatus !== "Approved" && <span className="ml-auto whitespace-nowrap pl-3 text-[10px]">After approval</span>}
                           </DropdownMenuItem>
                           <DropdownMenuItem
                             disabled={t.approvalStatus !== "Approved"}

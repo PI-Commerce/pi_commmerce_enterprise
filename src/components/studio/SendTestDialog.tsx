@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { MediaSlotField, type MediaValue } from "@/components/studio/MediaSlotField";
 import type { MediaSlotSpec } from "@/lib/media-specs";
 import {
-  TEST_DAILY_LIMIT, TEST_MAX_RECIPIENTS, cooldownLeft, formatTestNumber, inPromoSmsWindow,
+  TEST_CHANNEL_LABEL, TEST_DAILY_LIMIT, TEST_MAX_RECIPIENTS, cooldownLeft, formatTestNumber, inPromoSmsWindow,
   liveSendOn, normalizeTestNumber, sendTest, useTestState,
   type TestGate, type TestStep, type TestTarget,
 } from "@/lib/template-test";
@@ -85,7 +85,8 @@ export function SendTestDialog({
 
   if (!target) return null;
 
-  const left = Math.max(0, TEST_DAILY_LIMIT - st.usedToday);
+  const channelName = TEST_CHANNEL_LABEL[target.channel];
+  const left = Math.max(0, TEST_DAILY_LIMIT - st.usedToday[target.channel]);
   const sender = target.senders.find((s) => s.id === senderId);
   const live = senderId ? liveSendOn(senderId) : undefined;
 
@@ -103,7 +104,7 @@ export function SendTestDialog({
   const blockers: string[] = [];
   if (!senderId) blockers.push(target.senders.length ? `Pick a number to send from.` : "No sender is connected for this channel.");
   if (recipients.length === 0) blockers.push("Add at least one number to send the test to.");
-  if (recipients.length > left) blockers.push(left === 0 ? `You've used all ${TEST_DAILY_LIMIT} free tests for today. The limit resets at midnight.` : `Only ${left} test${left === 1 ? "" : "s"} left today. Remove ${recipients.length - left} number${recipients.length - left === 1 ? "" : "s"}.`);
+  if (recipients.length > left) blockers.push(left === 0 ? `You've used all ${TEST_DAILY_LIMIT} free ${channelName} tests for today. The limit resets at midnight IST.` : `Only ${left} ${channelName} test${left === 1 ? "" : "s"} left today. Remove ${recipients.length - left} number${recipients.length - left === 1 ? "" : "s"}.`);
   const cooling = recipients.map((r) => [r, cooldownLeft(r, now)] as const).filter(([, s]) => s > 0);
   for (const [r, s] of cooling) blockers.push(`${formatTestNumber(r)} was just tested. Try again in ${s}s.`);
   const missing = target.variables.filter((v) => !values[v.key]?.trim());
@@ -112,14 +113,14 @@ export function SendTestDialog({
   if (tooLong.length) blockers.push(`${tooLong.map((v) => v.label).join(", ")} ${tooLong.length === 1 ? "is" : "are"} longer than DLT allows.`);
   if (target.media && !media) blockers.push(`Add a header ${target.media.kind} for this test.`);
   const promoSmsClosed = target.channel === "sms" && target.promotional && !inPromoSmsWindow(new Date(now));
-  if (promoSmsClosed) blockers.push("Promotional SMS is only delivered between 9 AM and 9 PM IST. Test again then, or test a transactional template.");
+  if (promoSmsClosed) blockers.push("Promotional SMS is only delivered between 10 AM and 9 PM IST. Test again then, or test a transactional template.");
 
   // Heads-ups that don't block.
   const notes: { tone: "info" | "warn"; text: string }[] = [];
   if (live) notes.push({ tone: "info", text: `This sender is also working through ${live.name} (${live.pct}% sent). Your test goes ahead of it in the queue and doesn't pause it.` });
   if (sender?.warning) notes.push({ tone: "warn", text: sender.warning });
   if (target.channel === "whatsapp" && target.promotional) notes.push({ tone: "info", text: "Marketing template: WhatsApp caps how many marketing messages one person gets. Testing the same number many times can block it for 24 hours." });
-  if (target.channel === "sms" && target.promotional && !promoSmsClosed) notes.push({ tone: "info", text: "Promotional SMS doesn't reach numbers on DND, and only delivers between 9 AM and 9 PM." });
+  if (target.channel === "sms" && target.promotional && !promoSmsClosed) notes.push({ tone: "info", text: "Promotional SMS doesn't reach numbers on DND, and only delivers between 10 AM and 9 PM IST." });
   if (target.channel === "rcs") notes.push({ tone: "info", text: "The phone needs RCS turned on (Google Messages). If it can't receive RCS from this agent, the test fails and isn't sent as SMS." });
 
   const send = () => {
@@ -128,12 +129,11 @@ export function SendTestDialog({
     setResults(sendTest(target, recipients, senderId));
   };
 
-  const channelName = target.channel === "whatsapp" ? "WhatsApp" : target.channel === "sms" ? "SMS" : "RCS";
-
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-h-[92vh] max-w-[920px] overflow-y-auto p-0">
-        <div className="grid md:grid-cols-[minmax(0,1fr)_320px]">
+      <DialogContent className="max-h-[92vh] max-w-[960px] overflow-y-auto p-0">
+        {/* Right column fits the 300px phone previews plus padding. */}
+        <div className="grid md:grid-cols-[minmax(0,1fr)_340px]">
           {/* Left: form or results */}
           <div className="flex min-w-0 flex-col gap-4 p-6">
             <DialogHeader className="space-y-1.5 text-left">
@@ -266,25 +266,27 @@ export function SendTestDialog({
             )}
 
             {/* Footer */}
-            <div className="mt-auto flex flex-wrap items-center gap-3 border-t border-border pt-4">
-              <p className="mr-auto text-[11px] text-muted-foreground">
-                <span className="font-medium text-foreground tabular-nums">{left}</span> of {TEST_DAILY_LIMIT} free tests left today
+            <div className="mt-auto flex items-center gap-3 border-t border-border pt-4">
+              <p className="mr-auto min-w-0 text-[11px] text-muted-foreground">
+                <span className="font-medium text-foreground tabular-nums">{left}</span> of {TEST_DAILY_LIMIT} free {channelName} tests left today
                 <span className="block text-[10.5px] text-muted-foreground/80">Tests aren't counted in analytics and don't reach Inbox or webhooks.</span>
               </p>
-              {results ? (
-                <>
-                  <Button variant="outline" size="sm" className="h-9 text-xs" onClick={() => setResults(null)}>Send another</Button>
-                  <Button size="sm" className="h-9 text-xs" onClick={() => onOpenChange(false)}>Done</Button>
-                </>
-              ) : (
-                <>
-                  <Button variant="ghost" size="sm" className="h-9 text-xs" onClick={() => onOpenChange(false)}>Cancel</Button>
-                  <Button size="sm" className="h-9 gap-1.5 text-xs" disabled={blockers.length > 0} onClick={send}>
-                    <FlaskConical className="h-3.5 w-3.5" />
-                    {recipients.length > 1 ? `Send test to ${recipients.length} numbers` : "Send test"}
-                  </Button>
-                </>
-              )}
+              <div className="flex shrink-0 items-center gap-2">
+                {results ? (
+                  <>
+                    <Button variant="outline" size="sm" className="h-9 text-xs" onClick={() => setResults(null)}>Send another</Button>
+                    <Button size="sm" className="h-9 text-xs" onClick={() => onOpenChange(false)}>Done</Button>
+                  </>
+                ) : (
+                  <>
+                    <Button variant="ghost" size="sm" className="h-9 text-xs" onClick={() => onOpenChange(false)}>Cancel</Button>
+                    <Button size="sm" className="h-9 gap-1.5 text-xs" disabled={blockers.length > 0} onClick={send}>
+                      <FlaskConical className="h-3.5 w-3.5" />
+                      {recipients.length > 1 ? `Send test to ${recipients.length} numbers` : "Send test"}
+                    </Button>
+                  </>
+                )}
+              </div>
             </div>
             {!results && blockers.length > 0 && (recipients.length > 0 || missing.length > 0 || promoSmsClosed) && (
               <p className="-mt-2 flex items-start gap-1.5 text-[11px] text-destructive">

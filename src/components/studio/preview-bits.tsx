@@ -11,6 +11,17 @@ import type { RcsButtonType } from "@/lib/rcs-templates";
 /** Sample values for WhatsApp's numbered `{{n}}` variables, in order. */
 export const WA_SAMPLES = ["Aarav", "PC2381", "₹499", "Fri 6 PM", "20", "SAVE20", "30 Nov", "10", "2", "picomm.in/x"];
 
+/**
+ * Sample for `{{n}}` that reads right in its sentence: a bare number after a
+ * currency sign ("₹{{3}}" gets "499", not "₹₹499") or before a percent sign
+ * ("{{2}}%" gets "20"); otherwise the positional sample.
+ */
+export function waSampleFor(body: string, n: number): string {
+  if (new RegExp(`(?:₹|Rs\\.?\\s?|INR\\s?)\\{\\{${n}\\}\\}`).test(body)) return "499";
+  if (new RegExp(`\\{\\{${n}\\}\\}\\s?%`).test(body)) return "20";
+  return WA_SAMPLES[n - 1] ?? "sample";
+}
+
 const SAMPLE_NAMED: Record<string, string> = {
   name: "Aarav", first_name: "Aarav", order_id: "PC2381", amount: "₹499", eta: "Fri 6 PM",
   discount: "20", code: "SAVE20", coupon: "SAVE20", expiry_date: "30 Nov", due_date: "30 Nov",

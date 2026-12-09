@@ -8,8 +8,9 @@
  *    rejects anything else); SMS as soon as its DLT record is complete, because
  *    a Pi Commerce SMS template is always a copy of a DLT-registered one.
  *  - Up to {@link TEST_MAX_RECIPIENTS} typed numbers per test (no saved list),
- *    {@link TEST_DAILY_LIMIT} free test messages per workspace per day, and a
- *    short cooldown per number.
+ *    {@link TEST_DAILY_LIMIT} free test messages per channel per workspace per
+ *    day (channels never use up each other's tests), and a short cooldown per
+ *    number.
  *  - Test messages are not recorded anywhere a merchant reads: no analytics,
  *    no Inbox thread, no lead, no webhook. Only the daily count is kept.
  *
@@ -24,15 +25,17 @@ import { smsPlaceholders, type SmsTemplate } from "./sms-templates";
 import { templatePlaceholders, type RcsApprovalStatus, type RcsTemplate } from "./rcs-templates";
 import { agentById, brandForAgent, providerLabel, type RcsChannelConfig } from "./rcs-config";
 import { DLT_TAG_MAX, dltTagFor } from "./studio-ai";
-import { WA_SAMPLES, namedValues } from "@/components/studio/preview-bits";
+import { WA_SAMPLES, namedValues, waSampleFor } from "@/components/studio/preview-bits";
 
 export type TestChannel = "whatsapp" | "sms" | "rcs";
+
+export const TEST_CHANNEL_LABEL: Record<TestChannel, string> = { whatsapp: "WhatsApp", sms: "SMS", rcs: "RCS" };
 
 /* --------------------------------- Limits --------------------------------- */
 
 /** Numbers one test can go to. */
 export const TEST_MAX_RECIPIENTS = 5;
-/** Free test messages per workspace per day (each number counts as one). */
+/** Free test messages per channel per workspace per day (each number counts as one); resets at midnight IST. */
 export const TEST_DAILY_LIMIT = 25;
 /** Seconds before the same number can be tested again. */
 export const TEST_COOLDOWN_SECONDS = 10;
@@ -117,7 +120,7 @@ export function waTestTarget(t: WaTemplate, phones: PhoneNumber[]): TestTarget {
   for (const n of bodyVars) {
     variables.push(isAuth && n === 1
       ? { key: "body.1", label: "Verification code", sample: "482913", maxLength: 15 }
-      : { key: `body.${n}`, label: `{{${n}}}`, sample: WA_SAMPLES[n - 1] ?? "sample" });
+      : { key: `body.${n}`, label: `{{${n}}}`, sample: waSampleFor(t.body, n) });
   }
   (t.buttons ?? []).forEach((b, i) => {
     if (b.type === "URL" && b.urlType === "Dynamic") {
@@ -222,8 +225,8 @@ export function formatTestNumber(e164: string): string {
 /* ------------------------------ Workspace state ---------------------------- */
 
 type State = {
-  /** Test messages sent today (the only thing kept about a test). */
-  usedToday: number;
+  /** Test messages sent today, per channel (the only thing kept about a test). */
+  usedToday: Record<TestChannel, number>;
   lastSent: Record<string, number>;
   marketingToday: Record<string, number>;
   /** Numbers used in the last test, kept in the browser for this session only. */
@@ -233,7 +236,7 @@ type State = {
 };
 
 let state: State = {
-  usedToday: 4,
+  usedToday: { whatsapp: 4, sms: 0, rcs: 0 },
   lastSent: {},
   marketingToday: {},
   lastRecipients: [],
@@ -266,11 +269,11 @@ export function liveSendOn(senderId: string): { name: string; pct: number } | un
   return LIVE_SENDS[senderId];
 }
 
-/** Promotional SMS only delivers between 9 AM and 9 PM IST. */
+/** Promotional SMS only delivers between 10 AM and 9 PM IST (same window as the DLT check). */
 export function inPromoSmsWindow(now = new Date()): boolean {
   const ist = new Date(now.getTime() + (now.getTimezoneOffset() + 330) * 60_000);
   const h = ist.getHours();
-  return h >= 9 && h < 21;
+  return h >= 10 && h < 21;
 }
 
 /* --------------------------------- Delivery -------------------------------- */
@@ -319,7 +322,7 @@ export function sendTest(target: TestTarget, recipients: string[], senderId: str
 
   state = {
     ...state,
-    usedToday: state.usedToday + recipients.length,
+    usedToday: { ...state.usedToday, [target.channel]: state.usedToday[target.channel] + recipients.length },
     lastSent,
     marketingToday,
     lastRecipients: recipients,

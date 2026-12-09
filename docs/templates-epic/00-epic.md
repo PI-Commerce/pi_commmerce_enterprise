@@ -24,6 +24,7 @@ What we are building, each a deliverable story:
 - Brand kit: the merchant's logo, colours and tone. Logo and colours govern on-brand image generation on top of a fixed platform prompt; tone is the Brand voice of AI copy.
 - Explore: ready-to-use workflows, templates and agents common to every merchant, documented flow by flow.
 - Sanity check: the same template and media behaviour in Journeys, Broadcasts, WhatsApp Flows and Inbox.
+- Send test: send a template to up to 5 phones from its own sender to check it is delivered and renders right, free up to 25 tests per channel per day and kept out of analytics, Inbox and webhooks, with a sub-story per channel.
 
 ## Workspace shell
 
@@ -41,6 +42,10 @@ Templates stays a single item in the sidebar. The page gets four sections, in th
 | T3   | Brand kit section                                        | New capability | Phase 1 |
 | T4   | Explore section                                          | New capability | Phase 1 |
 | T5   | Sanity check: template and media parity across surfaces  | Migration      | Phase 1 |
+| T6   | Send test for channel templates                          | New capability | Phase 1 |
+| T6.1 | Send test for SMS templates (sub-story of T6)            | New capability | Phase 1 |
+| T6.2 | Send test for RCS templates (sub-story of T6)            | New capability | Phase 1 |
+| T6.3 | Send test for WhatsApp templates (sub-story of T6)       | New capability | Phase 1 |
 
 ## Out of scope for the first cut
 
@@ -57,4 +62,5 @@ Templates stays a single item in the sidebar. The page gets four sections, in th
 - Turning on On-brand applies the saved Brand kit in a documented, visible way (palette, logo compositing, style, avoid list).
 - A template created or edited in Templates is selectable with the same rules in Journeys and Broadcasts, and media added anywhere shows up in Assets.
 - Every Explore starting point has a flow document attached so it can be built identically.
+- A merchant can send any sendable template to up to 5 phones from its own sender and see each number's delivery status live, without the test showing up in analytics, Inbox, Leads or webhooks.
 ````
