@@ -31,6 +31,7 @@ import { Route as CampaignsIndexRouteImport } from './routes/campaigns.index'
 import { Route as AgentsIndexRouteImport } from './routes/agents.index'
 import { Route as InboxIdRouteImport } from './routes/inbox.$id'
 import { Route as ChannelsWhatsappRouteImport } from './routes/channels.whatsapp'
+import { Route as ChannelsVoiceRouteImport } from './routes/channels.voice'
 import { Route as ChannelsSmsRouteImport } from './routes/channels.sms'
 import { Route as ChannelsRcsRouteImport } from './routes/channels.rcs'
 import { Route as CampaignsIdRouteImport } from './routes/campaigns.$id'
@@ -150,6 +151,11 @@ const ChannelsWhatsappRoute = ChannelsWhatsappRouteImport.update({
   path: '/whatsapp',
   getParentRoute: () => ChannelsRoute,
 } as any)
+const ChannelsVoiceRoute = ChannelsVoiceRouteImport.update({
+  id: '/voice',
+  path: '/voice',
+  getParentRoute: () => ChannelsRoute,
+} as any)
 const ChannelsSmsRoute = ChannelsSmsRouteImport.update({
   id: '/sms',
   path: '/sms',
@@ -213,6 +219,7 @@ export interface FileRoutesByFullPath {
   '/campaigns/$id': typeof CampaignsIdRoute
   '/channels/rcs': typeof ChannelsRcsRoute
   '/channels/sms': typeof ChannelsSmsRoute
+  '/channels/voice': typeof ChannelsVoiceRoute
   '/channels/whatsapp': typeof ChannelsWhatsappRoute
   '/inbox/$id': typeof InboxIdRoute
   '/agents/': typeof AgentsIndexRoute
@@ -241,6 +248,7 @@ export interface FileRoutesByTo {
   '/campaigns/$id': typeof CampaignsIdRoute
   '/channels/rcs': typeof ChannelsRcsRoute
   '/channels/sms': typeof ChannelsSmsRoute
+  '/channels/voice': typeof ChannelsVoiceRoute
   '/channels/whatsapp': typeof ChannelsWhatsappRoute
   '/inbox/$id': typeof InboxIdRoute
   '/agents': typeof AgentsIndexRoute
@@ -274,6 +282,7 @@ export interface FileRoutesById {
   '/campaigns/$id': typeof CampaignsIdRoute
   '/channels/rcs': typeof ChannelsRcsRoute
   '/channels/sms': typeof ChannelsSmsRoute
+  '/channels/voice': typeof ChannelsVoiceRoute
   '/channels/whatsapp': typeof ChannelsWhatsappRoute
   '/inbox/$id': typeof InboxIdRoute
   '/agents/': typeof AgentsIndexRoute
@@ -308,6 +317,7 @@ export interface FileRouteTypes {
     | '/campaigns/$id'
     | '/channels/rcs'
     | '/channels/sms'
+    | '/channels/voice'
     | '/channels/whatsapp'
     | '/inbox/$id'
     | '/agents/'
@@ -336,6 +346,7 @@ export interface FileRouteTypes {
     | '/campaigns/$id'
     | '/channels/rcs'
     | '/channels/sms'
+    | '/channels/voice'
     | '/channels/whatsapp'
     | '/inbox/$id'
     | '/agents'
@@ -368,6 +379,7 @@ export interface FileRouteTypes {
     | '/campaigns/$id'
     | '/channels/rcs'
     | '/channels/sms'
+    | '/channels/voice'
     | '/channels/whatsapp'
     | '/inbox/$id'
     | '/agents/'
@@ -556,6 +568,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ChannelsWhatsappRouteImport
       parentRoute: typeof ChannelsRoute
     }
+    '/channels/voice': {
+      id: '/channels/voice'
+      path: '/voice'
+      fullPath: '/channels/voice'
+      preLoaderRoute: typeof ChannelsVoiceRouteImport
+      parentRoute: typeof ChannelsRoute
+    }
     '/channels/sms': {
       id: '/channels/sms'
       path: '/sms'
@@ -651,6 +670,7 @@ const CampaignsRouteWithChildren = CampaignsRoute._addFileChildren(
 interface ChannelsRouteChildren {
   ChannelsRcsRoute: typeof ChannelsRcsRoute
   ChannelsSmsRoute: typeof ChannelsSmsRoute
+  ChannelsVoiceRoute: typeof ChannelsVoiceRoute
   ChannelsWhatsappRoute: typeof ChannelsWhatsappRoute
   ChannelsIndexRoute: typeof ChannelsIndexRoute
   ChannelsWhatsappFreeformIdRoute: typeof ChannelsWhatsappFreeformIdRoute
@@ -659,6 +679,7 @@ interface ChannelsRouteChildren {
 const ChannelsRouteChildren: ChannelsRouteChildren = {
   ChannelsRcsRoute: ChannelsRcsRoute,
   ChannelsSmsRoute: ChannelsSmsRoute,
+  ChannelsVoiceRoute: ChannelsVoiceRoute,
   ChannelsWhatsappRoute: ChannelsWhatsappRoute,
   ChannelsIndexRoute: ChannelsIndexRoute,
   ChannelsWhatsappFreeformIdRoute: ChannelsWhatsappFreeformIdRoute,

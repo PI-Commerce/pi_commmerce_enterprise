@@ -50,12 +50,12 @@ const channelsGroup: NavGroup = {
   label: "Channels",
   icon: Radio,
   activePrefixes: ["/channels"],
-  caption: "3 live",
+  caption: "4 live",
   children: [
     { to: "/channels/whatsapp", label: "WhatsApp", icon: MessageCircle },
     { to: "/channels/sms", label: "SMS", icon: MessageSquare },
     { to: "/channels/rcs", label: "RCS", icon: MessageSquareText },
-    { label: "Voice", icon: Phone },
+    { to: "/channels/voice", label: "Voice", icon: Phone },
   ],
 };
 

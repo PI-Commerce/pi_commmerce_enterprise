@@ -1,7 +1,7 @@
 /**
- * Voice, language and phone-number seed data for the agent builder Settings
- * section. Mock data: the voice picker, TTS-provider tabs and number selection
- * are UI-only (no live backend).
+ * Voice and language seed data for the agent builder Settings section. Mock
+ * data: the voice picker and TTS-provider tabs are UI-only (no live backend).
+ * Phone numbers live in the Voice channel store (voice-store.ts).
  */
 
 export type TtsProvider = "azure" | "cartesia" | "elevenlabs" | "google" | "sarvam";
@@ -69,25 +69,6 @@ export function voicesForLang(lang?: string): Voice[] {
   if (!lang) return VOICES;
   const matched = VOICES.filter((v) => v.langs.includes(lang));
   return matched.length ? matched : VOICES;
-}
-
-export type PhoneNumber = {
-  id: string;
-  e164: string;
-  label: string;
-  /** A test/sandbox number vs a provisioned production number. */
-  test?: boolean;
-};
-
-export const PHONE_NUMBERS: PhoneNumber[] = [
-  { id: "pn_test_blr", e164: "+91 80 3170 5928", label: "Bengaluru test line", test: true },
-  { id: "pn_mum",      e164: "+91 22 6140 2200", label: "Mumbai outbound" },
-  { id: "pn_del",      e164: "+91 11 4100 8800", label: "Delhi outbound" },
-  { id: "pn_us",       e164: "+1 415 555 0132",  label: "US (San Francisco)" },
-];
-
-export function getPhoneNumber(id?: string): PhoneNumber | undefined {
-  return id ? PHONE_NUMBERS.find((p) => p.id === id) : undefined;
 }
 
 /* ----------------------------------------------------------------- */

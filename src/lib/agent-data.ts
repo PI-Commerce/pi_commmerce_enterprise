@@ -298,6 +298,26 @@ export const AGENT_RECORDS: Record<string, AgentRecord> = {
       { id: "p1", name: "refund_offered", prompt: "Did the agent offer a goodwill refund? Capture the amount if so." },
     ],
   },
+  // Answers incoming calls on the support numbers (Channels -> Voice).
+  a_support_voice: {
+    id: "a_support_voice",
+    name: "support_line_voice",
+    type: "voice",
+    status: "live",
+    tools: ["customer_context", "order_lookup", "knowledge_lookup", "send_whatsapp"],
+    inputVars: [
+      { id: "iv1", name: "caller_number", dataType: "String", description: "The number the customer is calling from" },
+    ],
+    settings: { primaryLang: "hi-IN", secondaryLang: "en-IN", voiceId: "sarvam_riya", speechRate: "natural", interruption: "sensitive", maxCallDuration: 10 },
+    masterPrompt:
+      "# Role\nYou are **Support Line Voice**, answering calls to the Paytm customer support line.\n\n## Opening\nGreet the caller, say they have reached Paytm support, and ask how you can help. Look them up with @customer_context using {{caller_number}} before you ask for any details.\n\n## Tools\nCheck orders and payments with @order_lookup and answer policy questions with @knowledge_lookup. Send a summary or a link on WhatsApp with @send_whatsapp when the caller asks for it.\n\n## Guardrails\n- Never ask for a PIN, OTP or card number.\n- If the caller asks for a person, or the issue is a failed payment over ₹10,000, tell them you are transferring them and end with the escalation disposition.",
+    knowledgeBase:
+      "## Refund policy\nRefunds are processed within **5–7 business days** to the original payment method.\n\n## Support hours\nThe AI line is open 8 AM to 10 PM every day. Outside hours, callers can leave a voicemail.",
+    postCall: [
+      { id: "p1", name: "call_reason", prompt: "Why did the customer call?", values: ["order", "payment", "refund", "account", "other"] },
+      { id: "p2", name: "resolved_on_call", prompt: "Was the issue resolved on this call?", values: ["yes", "no", "escalated"] },
+    ],
+  },
   a_support: {
     id: "a_support",
     name: "l1_support",

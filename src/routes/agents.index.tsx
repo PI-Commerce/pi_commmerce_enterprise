@@ -157,6 +157,7 @@ const INITIAL_AGENTS: Agent[] = [
   { id: "a_kyc", name: "KYC Helper", type: "chat", status: "live", updatedAt: "1 week ago" },
   { id: "a_pricing", name: "Pricing Q&A", type: "chat", status: "draft", updatedAt: "3 weeks ago" },
   { id: "a_winback", name: "Win-back Voice", type: "voice", status: "paused", updatedAt: "1 month ago" },
+  { id: "a_support_voice", name: "Support Line Voice", type: "voice", status: "live", updatedAt: "1 day ago" },
   { id: "a_support", name: "L1 Support", type: "chat", status: "live", updatedAt: "4 days ago" },
   { id: "a_offers", name: "Festive Offers", type: "chat", status: "live", updatedAt: "Just now" },
 ];

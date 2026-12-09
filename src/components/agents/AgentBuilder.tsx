@@ -26,9 +26,10 @@ import type {
 } from "@/lib/agent-data";
 import { saveDraftVersion, publishVersion, getActiveVersion, getVersions, getEditableVersion } from "@/lib/agent-data";
 import { VersionSwitcher, VersionStatePill } from "@/components/agents/version-chip";
+import { useVoiceNumbers, outgoingCapable } from "@/lib/voice-store";
 import {
-  LANGUAGES, TTS_PROVIDERS, PROVIDER_LABELS, PHONE_NUMBERS,
-  voicesForLang, getPhoneNumber, type TtsProvider,
+  LANGUAGES, TTS_PROVIDERS, PROVIDER_LABELS,
+  voicesForLang, type TtsProvider,
   STT_PROVIDERS, STT_MODELS, STT_MODES, sttModeLabel, VAD_MODELS, HIGH_SENSITIVITY, S2R_PROVIDERS, S2R_MODELS,
   REALTIME_PROVIDERS, REALTIME_MODELS, REALTIME_VOICES, LLM_MODELS, TTS_MODELS, BACKGROUND_SOUNDS,
   PIPELINE_PRESETS, estimatePipeline, type PipelineEstimate,
@@ -1533,7 +1534,10 @@ function VoiceTestModal({
   agentName, inputVars, settings, onClose,
 }: { agentName: string; inputVars: InputVar[]; settings: AgentSettings; onClose: () => void }) {
   const [tab, setTab] = useState<TestTab>("phone");
-  const [fromId, setFromId] = useState(settings.phoneNumberId ?? PHONE_NUMBERS[0].id);
+  const callerIds = outgoingCapable(useVoiceNumbers());
+  const [fromId, setFromId] = useState(
+    callerIds.find((p) => p.id === settings.phoneNumberId)?.id ?? callerIds[0]?.id ?? "",
+  );
   const [callee, setCallee] = useState("");
   const [vars, setVars] = useState<Record<string, string>>({});
 
@@ -1594,7 +1598,7 @@ function VoiceTestModal({
                 <Select value={fromId} onValueChange={setFromId}>
                   <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {PHONE_NUMBERS.map((p) => (
+                    {callerIds.map((p) => (
                       <SelectItem key={p.id} value={p.id} className="text-sm">
                         <span className="font-mono">{p.e164}</span>
                       </SelectItem>
@@ -1872,7 +1876,10 @@ function VoiceCallPanel({
 
   // Phone-call state.
   const [phonePhase, setPhonePhase] = useState<PhonePhase>("form");
-  const [fromId, setFromId] = useState(settings.phoneNumberId ?? PHONE_NUMBERS[0].id);
+  const callerIds = outgoingCapable(useVoiceNumbers());
+  const [fromId, setFromId] = useState(
+    callerIds.find((p) => p.id === settings.phoneNumberId)?.id ?? callerIds[0]?.id ?? "",
+  );
   const [callee, setCallee] = useState("");
   const [detailsOpen, setDetailsOpen] = useState(false);
 
@@ -1883,7 +1890,7 @@ function VoiceCallPanel({
   const tick = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const named = inputVars.filter((v) => v.name);
-  const fromNumber = getPhoneNumber(fromId)?.e164 ?? "";
+  const fromNumber = callerIds.find((p) => p.id === fromId)?.e164 ?? "";
   const boundVars = named.filter((v) => vars[v.name]?.trim());
 
   // The current mode is in its pre-call state (so tabs + input vars are editable).
@@ -1988,7 +1995,7 @@ function VoiceCallPanel({
             <Select value={fromId} onValueChange={setFromId}>
               <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
               <SelectContent>
-                {PHONE_NUMBERS.map((p) => (
+                {callerIds.map((p) => (
                   <SelectItem key={p.id} value={p.id} className="text-sm"><span className="font-mono">{p.e164}</span></SelectItem>
                 ))}
               </SelectContent>
