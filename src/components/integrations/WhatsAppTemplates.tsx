@@ -4,7 +4,7 @@ import {
   Smile, X, Trash2, Pencil, UploadCloud, Phone, Reply, Workflow, ExternalLink, Check,
   Signal, Wifi, BatteryFull, ChevronLeft, ChevronRight, AlertCircle,
   Bold, Italic, Strikethrough, Code, Info, List, ArrowUp, ArrowDown, ChevronDown, Copy,
-  MoreHorizontal, CopyPlus, Terminal, Send as SendIcon,
+  MoreHorizontal, CopyPlus, Terminal, Send as SendIcon, FlaskConical,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +19,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { GetCurlDialog } from "@/components/integrations/GetCurlDialog";
 import { waToCurlTemplate } from "@/lib/template-send";
+import { SendTestDialog, SendTestPanel } from "@/components/studio/SendTestDialog";
+import { waTestGate, waTestTarget } from "@/lib/template-test";
+import { useAllWabas } from "@/lib/waba-store";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -178,6 +181,7 @@ function TemplateList({ templates, onCreate, onEdit, onClone, onDelete }: {
   const [end, setEnd] = useState("");
   const [page, setPage] = useState(1);
   const [curlFor, setCurlFor] = useState<WaTemplate | null>(null);
+  const [testFor, setTestFor] = useState<WaTemplate | null>(null);
 
   const filtered = useMemo(() => {
     const needle = q.trim().toLowerCase();
@@ -271,7 +275,7 @@ function TemplateList({ templates, onCreate, onEdit, onClone, onDelete }: {
                       <MoreHorizontal className="h-4 w-4" />
                     </span>
                   </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-40">
+                  <DropdownMenuContent align="end" className="w-48">
                     <DropdownMenuItem onSelect={() => onEdit(t)}>
                       <Pencil className="mr-2 h-3.5 w-3.5" /> Edit
                     </DropdownMenuItem>
@@ -280,6 +284,12 @@ function TemplateList({ templates, onCreate, onEdit, onClone, onDelete }: {
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => setCurlFor(t)}>
                       <Terminal className="mr-2 h-3.5 w-3.5" /> Get Curl
+                    </DropdownMenuItem>
+                    {/* Send test: a real message to a few phones. WhatsApp only
+                        sends Approved templates, so it's greyed out until then. */}
+                    <DropdownMenuItem disabled={t.status !== "Approved"} onSelect={() => setTestFor(t)}>
+                      <FlaskConical className="mr-2 h-3.5 w-3.5" /> Send test
+                      {t.status !== "Approved" && <span className="ml-auto pl-2 text-[10px]">After approval</span>}
                     </DropdownMenuItem>
                     {/* Send broadcast: deep-links to /broadcasts with the create
                         modal pre-opened and this template pre-selected. Only
@@ -348,7 +358,49 @@ function TemplateList({ templates, onCreate, onEdit, onClone, onDelete }: {
         open={!!curlFor}
         onOpenChange={(open) => { if (!open) setCurlFor(null); }}
       />
+      <WaSendTestDialog template={testFor} onClose={() => setTestFor(null)} />
     </div>
+  );
+}
+
+/**
+ * Send test for one approved WhatsApp template: pick a number of the template's
+ * WABA, up to 5 phones and the values; the preview is the builder's phone preview.
+ */
+function WaSendTestDialog({ template, onClose }: { template: WaTemplate | null; onClose: () => void }) {
+  const wabas = useAllWabas();
+  const phones = useMemo(() => wabas.find((w) => w.id === template?.wabaId)?.phones ?? [], [wabas, template?.wabaId]);
+  const target = useMemo(() => (template ? waTestTarget(template, phones) : null), [template, phones]);
+  const hasMediaHeader = !!template && template.format !== "TEXT" && template.category !== "Authentication";
+  const defaultMedia: MediaValue | null = template?.headerMedia
+    ? { source: template.headerMedia.assetId ? "asset" : "url", ...template.headerMedia }
+    : null;
+  return (
+    <SendTestDialog
+      target={target}
+      open={!!template}
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      mediaSlot={hasMediaHeader && template && template.format !== "TEXT" ? waSlotFor(template.format) : null}
+      defaultMedia={defaultMedia}
+      renderPreview={({ values, media, senderId }) => {
+        if (!template) return null;
+        const varCount = variableCount(template.body);
+        const params = Array.from({ length: Math.max(varCount, 10) }, (_, i) => values[`body.${i + 1}`] ?? "");
+        return (
+          <PhonePreview
+            displayName={phones.find((p) => p.id === senderId)?.displayName ?? "Business"}
+            format={template.category === "Authentication" ? "TEXT" : template.format}
+            mediaName={media?.name ?? ""}
+            mediaSrc={media?.previewUrl ?? (media?.source === "url" ? media.url : undefined)}
+            header={template.format === "TEXT" ? fillVariables(template.header ?? "", [values["header.1"] ?? ""]) : ""}
+            body={fillVariables(template.body, params)}
+            footer={template.footer ?? ""}
+            buttons={template.buttons ?? []}
+            copyCode={template.category === "Authentication"}
+          />
+        );
+      }}
+    />
   );
 }
 
@@ -570,6 +622,14 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
   // Button errors = Meta caps (1 phone / 2 URL) + missing required fields + duplicate labels.
   const buttonErrors = isAuth ? [] : [...buttonRuleErrors(buttons), ...buttonFieldErrors(buttons)];
   const hasErrors = Object.keys(errors).length > 0 || buttonErrors.length > 0;
+
+  // Send test sends the approved version as-is, so it needs an Approved template
+  // opened without unsaved edits.
+  const snapshot = JSON.stringify({ category, language, name, format, header, body, footer, buttons, media: media?.url ?? null, authSecurity, authExpiry });
+  const initialSnapshot = useRef(snapshot);
+  const dirty = snapshot !== initialSnapshot.current;
+  const testGate = waTestGate(initial?.status, { isNew: !initial || isCopy, dirty });
+  const [testOpen, setTestOpen] = useState(false);
 
   const submit = () => {
     if (hasErrors) {
@@ -996,6 +1056,11 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
               buttons={isAuth ? [] : buttons.filter((b) => b.text.trim())}
               copyCode={isAuth}
             />
+            <SendTestPanel
+              gate={testGate}
+              onSend={() => setTestOpen(true)}
+              note="Sends this approved template to up to 5 phones, from a number you pick."
+            />
             {!isAuth && (
               <LinksPreview
                 links={waPreviewLinks(fillVariables(body, params), buttons)}
@@ -1012,6 +1077,7 @@ function TemplateForm({ waba, initial, isCopy = false, onCancel, onSave }: {
         <Button variant="outline" size="sm" onClick={() => onSave(build("Draft"))} disabled={!name} className="h-9 text-xs">Save as Draft</Button>
         <Button size="sm" onClick={submit} className="h-9 text-xs">Submit Template</Button>
       </div>
+      <WaSendTestDialog template={testOpen ? initial : null} onClose={() => setTestOpen(false)} />
     </div>
     </TooltipProvider>
   );

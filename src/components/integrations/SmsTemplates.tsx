@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus, Search, Trash2, Pencil, ChevronLeft, ChevronRight, AlertCircle, UploadCloud,
   Download, FileSpreadsheet, Check, X, Type as TypeIcon, Languages, Zap, Info,
-  MoreHorizontal, CopyPlus, Terminal, Send as SendIcon, Sparkles, ShieldCheck, Copy,
+  MoreHorizontal, CopyPlus, Terminal, Send as SendIcon, Sparkles, ShieldCheck, Copy, FlaskConical,
 } from "lucide-react";
 import { AiCopyAssist } from "@/components/studio/ai/AiCopyAssist";
 import { LinksPreview, linksInText, type PreviewLink } from "@/components/studio/LinksPreview";
@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { GetCurlDialog } from "@/components/integrations/GetCurlDialog";
 import { smsToCurlTemplate } from "@/lib/template-send";
+import { SendTestDialog, SendTestPanel } from "@/components/studio/SendTestDialog";
+import { smsTestGate, smsTestTarget } from "@/lib/template-test";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -123,6 +125,7 @@ function SmsTemplateList({ templates, onCreate, onEdit, onClone, onDelete, onBul
 }) {
   const [q, setQ] = useState("");
   const [curlFor, setCurlFor] = useState<SmsTemplate | null>(null);
+  const [testFor, setTestFor] = useState<SmsTemplate | null>(null);
   const [type, setType] = useState<SmsCategory | "all">("all");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
@@ -239,10 +242,12 @@ function SmsTemplateList({ templates, onCreate, onEdit, onClone, onDelete, onBul
                             <MoreHorizontal className="h-4 w-4" />
                           </span>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-40">
+                        <DropdownMenuContent align="end" className="w-48">
                           <DropdownMenuItem onSelect={() => onEdit(t)}><Pencil className="mr-2 h-3.5 w-3.5" /> Edit</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => onClone(t)}><CopyPlus className="mr-2 h-3.5 w-3.5" /> Clone</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => setCurlFor(t)}><Terminal className="mr-2 h-3.5 w-3.5" /> Get Curl</DropdownMenuItem>
+                          {/* Every SMS template here is a copy of a DLT-registered one, so it can always be tested. */}
+                          <DropdownMenuItem onSelect={() => setTestFor(t)}><FlaskConical className="mr-2 h-3.5 w-3.5" /> Send test</DropdownMenuItem>
                           <DropdownMenuItem
                             onSelect={() => window.open(
                               `/broadcasts?channel=sms&templateId=${encodeURIComponent(t.id)}`,
@@ -300,7 +305,31 @@ function SmsTemplateList({ templates, onCreate, onEdit, onClone, onDelete, onBul
         open={!!curlFor}
         onOpenChange={(open) => { if (!open) setCurlFor(null); }}
       />
+      <SmsSendTestDialog template={testFor} onClose={() => setTestFor(null)} />
     </div>
+  );
+}
+
+/**
+ * Send test for one SMS template, saved or still in the builder. The sender is
+ * the DLT header linked to the template; the operator rejects anything that
+ * doesn't match the DLT record, so the result doubles as a registration check.
+ */
+function SmsSendTestDialog({ template, onClose }: { template: SmsTemplate | null; onClose: () => void }) {
+  const target = useMemo(() => (template ? smsTestTarget(template) : null), [template]);
+  return (
+    <SendTestDialog
+      target={target}
+      open={!!template}
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      renderPreview={({ values }) => template && (
+        <SmsPreview
+          senderId={template.senderId}
+          content={fillSmsVariables(template.content, values)}
+          flash={isFlashType(template.smsType)}
+        />
+      )}
+    />
   );
 }
 
@@ -381,6 +410,10 @@ function SmsTemplateForm({ config, initial, existing, onCancel, onSave }: {
 
   const vars = smsPlaceholders(content);
   const seg = smsSegments(content, smsType);
+  // SMS can be tested before saving: the DLT record is already registered, and
+  // the operator's scrubbing confirms what's typed here matches it.
+  const testGate = smsTestGate(errorList);
+  const [testDraft, setTestDraft] = useState<SmsTemplate | null>(null);
   // What the recipient will actually be billed for once variables are filled.
   const worst = content.trim() ? templateSegments({ content, smsType }) : seg;
 
@@ -606,6 +639,15 @@ function SmsTemplateForm({ config, initial, existing, onCancel, onSave }: {
           <div className="lg:sticky lg:top-0 lg:self-start">
             <p className="mb-3 text-center text-[12px] font-medium uppercase tracking-wide text-muted-foreground">Preview</p>
             <SmsPreview senderId={senderId} content={fillSmsVariables(content, namedValues(vars))} flash={isFlashType(smsType)} />
+            <SendTestPanel
+              gate={testGate}
+              onSend={() => setTestDraft({
+                id: id.trim(), name: name.trim(), smsType, category: category as SmsCategory,
+                peId: peId.trim(), senderId: senderId.trim(), content: content.trim(),
+                createdAt: initial?.createdAt ?? todayLabel(),
+              })}
+              note={initial ? "Sends this template to up to 5 phones from its sender ID." : "Test before you save: the operator rejects the message if it doesn't match your DLT registration."}
+            />
             <LinksPreview
               links={smsPreviewLinks(fillSmsVariables(content, namedValues(vars)))}
               emptyHint="No links. Any link you add must be whitelisted on your DLT portal."
@@ -620,6 +662,7 @@ function SmsTemplateForm({ config, initial, existing, onCancel, onSave }: {
           {initial ? "Save changes" : "Add to registry"}
         </Button>
       </div>
+      <SmsSendTestDialog template={testDraft} onClose={() => setTestDraft(null)} />
     </div>
   );
 }

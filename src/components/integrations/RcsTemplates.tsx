@@ -2,13 +2,15 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Plus, Search, Trash2, Pencil, ChevronLeft, ChevronRight, AlertCircle, Info,
   Type as TypeIcon, Image as ImageIcon, Video, X, Link2, UploadCloud, Reply, ExternalLink, Phone,
-  MoreHorizontal, CopyPlus, Terminal, Send as SendIcon,
+  MoreHorizontal, CopyPlus, Terminal, Send as SendIcon, FlaskConical,
 } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { GetCurlDialog } from "@/components/integrations/GetCurlDialog";
 import { rcsToCurlTemplate } from "@/lib/template-send";
+import { SendTestDialog, SendTestPanel } from "@/components/studio/SendTestDialog";
+import { rcsTestGate, rcsTestTarget } from "@/lib/template-test";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -131,6 +133,7 @@ function RcsTemplateList({ config, templates, onCreate, onEdit, onClone, onDelet
 }) {
   const [q, setQ] = useState("");
   const [curlFor, setCurlFor] = useState<RcsTemplate | null>(null);
+  const [testFor, setTestFor] = useState<RcsTemplate | null>(null);
   const [typeFilter, setTypeFilter] = useState<RcsAgentType | "all">("all");
   const [status, setStatus] = useState<RcsApprovalStatus | "all">("all");
   const [page, setPage] = useState(1);
@@ -245,10 +248,14 @@ function RcsTemplateList({ config, templates, onCreate, onEdit, onClone, onDelet
                             <MoreHorizontal className="h-4 w-4" />
                           </span>
                         </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-40">
+                        <DropdownMenuContent align="end" className="w-48">
                           <DropdownMenuItem onSelect={() => onEdit(t)}><Pencil className="mr-2 h-3.5 w-3.5" /> Edit</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => onClone(t)}><CopyPlus className="mr-2 h-3.5 w-3.5" /> Clone</DropdownMenuItem>
                           <DropdownMenuItem onSelect={() => setCurlFor(t)}><Terminal className="mr-2 h-3.5 w-3.5" /> Get Curl</DropdownMenuItem>
+                          <DropdownMenuItem disabled={t.approvalStatus !== "Approved"} onSelect={() => setTestFor(t)}>
+                            <FlaskConical className="mr-2 h-3.5 w-3.5" /> Send test
+                            {t.approvalStatus !== "Approved" && <span className="ml-auto pl-2 text-[10px]">After approval</span>}
+                          </DropdownMenuItem>
                           <DropdownMenuItem
                             disabled={t.approvalStatus !== "Approved"}
                             onSelect={() => window.open(
@@ -305,7 +312,35 @@ function RcsTemplateList({ config, templates, onCreate, onEdit, onClone, onDelet
         open={!!curlFor}
         onOpenChange={(open) => { if (!open) setCurlFor(null); }}
       />
+      <RcsSendTestDialog config={config} template={testFor} onClose={() => setTestFor(null)} />
     </div>
+  );
+}
+
+/** Send test for one approved RCS template, from the agent it's registered under. */
+function RcsSendTestDialog({ config, template, onClose }: {
+  config: RcsChannelConfig;
+  template: RcsTemplate | null;
+  onClose: () => void;
+}) {
+  const target = useMemo(() => (template ? rcsTestTarget(template, config) : null), [template, config]);
+  return (
+    <SendTestDialog
+      target={target}
+      open={!!template}
+      onOpenChange={(open) => { if (!open) onClose(); }}
+      renderPreview={({ values }) => template && (
+        <RcsPreview
+          agentName={agentById(config, template.agentId)?.name ?? "RCS Agent"}
+          type={template.type}
+          title={template.title ?? ""}
+          body={template.body}
+          media={template.media ?? { mediaType: "IMAGE", orientation: "VERTICAL", source: "url", url: "" }}
+          buttons={template.buttons}
+          values={values}
+        />
+      )}
+    />
   );
 }
 
@@ -469,6 +504,13 @@ function RcsTemplateForm({ config, initial, isCopy = false, existing, onCancel, 
   };
 
   const agent = agentById(config, agentId);
+
+  // Send test sends the approved version as-is: Approved and no unsaved edits.
+  const snapshot = JSON.stringify({ agentId, name, type, title, body, media, buttons });
+  const initialSnapshot = useRef(snapshot);
+  const dirty = snapshot !== initialSnapshot.current;
+  const testGate = rcsTestGate(initial?.approvalStatus, { isNew: !initial || isCopy, dirty });
+  const [testOpen, setTestOpen] = useState(false);
 
   return (
     <div className="fixed inset-0 z-40 flex flex-col bg-background">
@@ -769,6 +811,11 @@ function RcsTemplateForm({ config, initial, isCopy = false, existing, onCancel, 
               media={media}
               buttons={buttons}
             />
+            <SendTestPanel
+              gate={testGate}
+              onSend={() => setTestOpen(true)}
+              note={`Sends this approved template to up to 5 phones from ${agent?.name ?? "its agent"}.`}
+            />
             <LinksPreview
               links={rcsPreviewLinks(fillRcsVariables(body, namedValues(vars)), buttons, namedValues(vars))}
               emptyHint="No links yet. Open URL buttons show here, resolved with sample values."
@@ -781,6 +828,7 @@ function RcsTemplateForm({ config, initial, isCopy = false, existing, onCancel, 
         <Button variant="ghost" size="sm" onClick={onCancel} className="h-9 text-xs">Cancel</Button>
         <Button size="sm" onClick={submit} className="h-9 text-xs">{initial && !isCopy ? "Save changes" : "Submit for approval"}</Button>
       </div>
+      <RcsSendTestDialog config={config} template={testOpen ? initial : null} onClose={() => setTestOpen(false)} />
     </div>
   );
 }
@@ -884,10 +932,12 @@ function thumbnailHint(provider: RcsProvider, media: RcsMedia): string {
 }
 
 /** Handset preview of an RCS message: agent header, card/text bubble, suggestion chips. */
-function RcsPreview({ agentName, type, title, body, media, buttons }: {
+function RcsPreview({ agentName, type, title, body, media, buttons, values }: {
   agentName: string; type: RcsTemplateType; title: string; body: string; media: RcsMedia; buttons: RcsButton[];
+  /** Values to fill in (Send test); defaults to sample values. */
+  values?: Record<string, string>;
 }) {
-  const sampleVars = namedValues(templatePlaceholders({ body, title }));
+  const sampleVars = { ...namedValues(templatePlaceholders({ body, title })), ...values };
   const filledBody = fillRcsVariables(body, sampleVars);
   const filledTitle = fillRcsVariables(title, sampleVars);
   // For a video, the poster thumbnail is what shows before playback.
