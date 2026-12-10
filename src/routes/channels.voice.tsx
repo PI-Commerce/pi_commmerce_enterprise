@@ -21,14 +21,16 @@ type Tab = "numbers" | "calls";
  * Channels -> Voice. The workspace's phone numbers: how each is used
  * (incoming, outgoing or both), the one voice agent that answers its incoming
  * calls, open hours and fallback rules, caller ID health, and a log of recent
- * calls. "Add number" gets a new number or connects one over SIP.
+ * calls. "Add number" picks a provider, then buys a number (on Pi Commerce's
+ * account or yours), imports one from your provider account, or adds one on a
+ * SIP trunk.
  */
 function VoiceManage() {
   const numbers = useVoiceNumbers();
   const [tab, setTab] = useState<Tab>("numbers");
   const [openId, setOpenId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
-  const [addStart, setAddStart] = useState<AddNumberStart>("method");
+  const [addStart, setAddStart] = useState<AddNumberStart>("numbers");
   const openAdd = (start: AddNumberStart) => { setAddStart(start); setAddOpen(true); };
 
   const opened = openId ? numbers.find((n) => n.id === openId) : undefined;
@@ -45,7 +47,7 @@ function VoiceManage() {
                 Your phone numbers, how each one is used, and the AI agent that answers incoming calls.
               </p>
             </div>
-            <Button size="sm" onClick={() => openAdd("method")} className="h-8 shrink-0 gap-1.5 text-xs">
+            <Button size="sm" onClick={() => openAdd("numbers")} className="h-8 shrink-0 gap-1.5 text-xs">
               <Plus className="h-3.5 w-3.5" /> Add number
             </Button>
           </div>
@@ -65,7 +67,7 @@ function VoiceManage() {
         {/* Body */}
         <div className="min-h-0 flex-1">
           {tab === "numbers" ? (
-            <VoiceNumbers numbers={numbers} onOpen={setOpenId} onConnectAccount={() => openAdd("provider")} />
+            <VoiceNumbers numbers={numbers} onOpen={setOpenId} onConnectAccount={() => openAdd("configure")} />
           ) : (
             <VoiceCallLog numbers={numbers} />
           )}

@@ -1,6 +1,7 @@
 /**
  * Shared Voice channel state: the workspace's phone numbers and their routing,
- * plus the provider accounts (Exotel, Twilio, ...) numbers are imported from.
+ * plus your telephony accounts: connected provider accounts (Exotel, Twilio,
+ * ...) and SIP trunks.
  *
  * Same pattern as {@link file://./sms-store.ts} (module-level store +
  * `useSyncExternalStore`), so Channels -> Voice and the voice agent builder's
@@ -89,9 +90,14 @@ export function connectProviderAccount(a: ProviderAccount) {
   emit();
 }
 
-/** Only possible once no number in the workspace was imported through it. */
+/** Numbers in the workspace that live in this account or trunk. */
+export function numbersInAccount(list: VoiceNumber[], accountId: string): VoiceNumber[] {
+  return list.filter((n) => n.connection.accountId === accountId);
+}
+
+/** Only possible once no number in the workspace lives in it. */
 export function disconnectProviderAccount(id: string) {
-  if (numbers.some((n) => n.connection.kind === "provider" && n.connection.accountId === id)) return;
+  if (numbersInAccount(numbers, id).length > 0) return;
   accounts = accounts.filter((a) => a.id !== id);
   emit();
 }

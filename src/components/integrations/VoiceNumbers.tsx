@@ -6,16 +6,16 @@ import {
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import {
-  NUMBER_TYPE_LABEL, VOICE_PROVIDERS, agentById, agentsCallingFrom, answerRate, connectionLabel, formatHours,
-  healthIssues, makesOutgoing, pct, takesIncoming, type HealthTone, type VoiceNumber, type VoiceProviderId,
+  NUMBER_TYPE_LABEL, VOICE_PROVIDERS, agentById, agentsCallingFrom, answerRate, formatHours, healthIssues,
+  isPiAccount, makesOutgoing, pct, takesIncoming, type HealthTone, type VoiceNumber, type VoiceProviderId,
 } from "@/lib/voice-numbers";
-import { disconnectProviderAccount, useProviderAccounts } from "@/lib/voice-store";
+import { disconnectProviderAccount, getProviderAccount, numbersInAccount, useProviderAccounts } from "@/lib/voice-store";
 
 /**
  * Channels -> Voice -> Numbers. A 7-day summary strip, then one row per number
  * showing how it is used, the agent that answers incoming calls, open hours,
- * health and volume. Clicking a row opens the number's settings. Below, the
- * provider accounts (Exotel, Twilio, ...) that numbers are imported from.
+ * health and volume. Clicking a row opens the number's settings. Below, your
+ * telephony accounts: connected provider accounts and SIP trunks.
  */
 export function VoiceNumbers({ numbers, onOpen, onConnectAccount }: {
   numbers: VoiceNumber[];
@@ -64,6 +64,7 @@ export function VoiceNumbers({ numbers, onOpen, onConnectAccount }: {
                 <thead>
                   <tr className="border-b border-border bg-secondary/30 text-[11px] uppercase tracking-wider text-muted-foreground">
                     <th className="px-4 py-2.5 text-left font-medium">Number</th>
+                    <th className="px-4 py-2.5 text-left font-medium">Provider</th>
                     <th className="px-4 py-2.5 text-left font-medium">Use</th>
                     <th className="px-4 py-2.5 text-left font-medium">Answered by</th>
                     <th className="px-4 py-2.5 text-left font-medium">Open hours</th>
@@ -86,13 +87,13 @@ export function VoiceNumbers({ numbers, onOpen, onConnectAccount }: {
   );
 }
 
-/** Connected provider accounts and how many numbers came from each. */
+/** Your connected provider accounts and SIP trunks, and how many numbers live in each. */
 function ProviderAccounts({ numbers, onConnect }: { numbers: VoiceNumber[]; onConnect: () => void }) {
   const accounts = useProviderAccounts();
   return (
     <Section
-      title="Provider accounts"
-      desc="Accounts you import numbers from. Pi Commerce routes their calls; each provider keeps billing its own numbers."
+      title="Telephony accounts"
+      desc="Your own provider accounts and SIP trunks. The provider bills numbers in them; Pi Commerce routes their calls. Numbers bought on Pi Commerce's accounts are billed on your invoice instead."
       action={
         <Button variant="outline" size="sm" onClick={onConnect} className="h-7 gap-1 text-[11.5px]">
           <Plus className="h-3 w-3" /> Connect account
@@ -101,22 +102,24 @@ function ProviderAccounts({ numbers, onConnect }: { numbers: VoiceNumber[]; onCo
     >
       {accounts.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-card/40 px-6 py-6 text-center text-[12.5px] text-muted-foreground">
-          No provider accounts connected. Connect Exotel, Twilio, Plivo, Vonage or Telnyx to import numbers you already have.
+          No accounts connected. Connect Exotel, Plivo, Tata Tele, Twilio or another provider, or add a SIP trunk, to use numbers you already have.
         </div>
       ) : (
         <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
           {accounts.map((a) => {
             const info = VOICE_PROVIDERS[a.provider];
-            const count = numbers.filter((n) => n.connection.kind === "provider" && n.connection.accountId === a.id).length;
+            const count = numbersInAccount(numbers, a.id).length;
             return (
               <div key={a.id} className="flex items-center gap-3 px-4 py-3">
                 <ProviderMark provider={a.provider} />
                 <div className="min-w-0 flex-1">
-                  <p className="text-[13px] font-medium">{info.name}</p>
-                  <p className="truncate font-mono text-[11.5px] text-muted-foreground">{a.accountRef}</p>
+                  <p className="text-[13px] font-medium">{a.name}</p>
+                  <p className="truncate text-[11.5px] text-muted-foreground">
+                    {info.name} · <span className="font-mono">{a.accountRef}</span>
+                  </p>
                 </div>
                 <div className="hidden text-right sm:block">
-                  <p className="text-[12.5px] tabular-nums">{count} {count === 1 ? "number" : "numbers"} imported</p>
+                  <p className="text-[12.5px] tabular-nums">{count} {count === 1 ? "number" : "numbers"}</p>
                   <p className="text-[11px] text-muted-foreground">Connected {a.connectedOn}</p>
                 </div>
                 <Button
@@ -126,7 +129,7 @@ function ProviderAccounts({ numbers, onConnect }: { numbers: VoiceNumber[]; onCo
                   title={count > 0 ? "Disconnect this account's numbers first" : undefined}
                   onClick={() => {
                     disconnectProviderAccount(a.id);
-                    toast.success(`${info.name} account disconnected`, { description: a.accountRef });
+                    toast.success(a.provider === "sip" ? "SIP trunk removed" : `${info.name} account disconnected`, { description: a.name });
                   }}
                   className="h-7 text-[11.5px] text-muted-foreground"
                 >
@@ -167,8 +170,11 @@ function NumberRow({ n, onOpen }: { n: VoiceNumber; onOpen: () => void }) {
         </div>
         <p className="mt-0.5 text-[12px] text-foreground/80">{n.label}</p>
         <p className="text-[11.5px] text-muted-foreground">
-          {NUMBER_TYPE_LABEL[n.type]} · {n.city} · {connectionLabel(n.connection)}
+          {NUMBER_TYPE_LABEL[n.type]} · {n.city}
         </p>
+      </td>
+      <td className="px-4 py-3">
+        <ProviderCell n={n} />
       </td>
       <td className="px-4 py-3">
         <UsePills n={n} />
@@ -261,13 +267,33 @@ export function ProviderMark({ provider, small }: { provider: VoiceProviderId; s
   return (
     <span
       className={cn(
-        "grid shrink-0 place-items-center rounded-lg border border-border bg-background font-semibold text-foreground",
-        small ? "h-7 w-7 text-[11px]" : "h-8 w-8 text-[12px]",
+        "grid shrink-0 place-items-center rounded-lg font-semibold",
+        VOICE_PROVIDERS[provider].tint,
+        small ? "h-6 w-6 text-[10px]" : "h-8 w-8 text-[12px]",
       )}
       aria-hidden
     >
-      {VOICE_PROVIDERS[provider].name.slice(0, 2)}
+      {provider === "sip" ? "SIP" : VOICE_PROVIDERS[provider].name.slice(0, 2)}
     </span>
+  );
+}
+
+/** Provider name, and the account the number lives in. */
+function ProviderCell({ n }: { n: VoiceNumber }) {
+  const c = n.connection;
+  const account = getProviderAccount(c.accountId);
+  return (
+    <div className="flex items-center gap-2">
+      <ProviderMark provider={c.provider} small />
+      <div className="min-w-0">
+        <p className="truncate text-[12.5px] font-medium text-foreground">
+          {c.provider === "sip" ? account?.trunk?.carrier ?? "SIP trunk" : VOICE_PROVIDERS[c.provider].name}
+        </p>
+        <p className="truncate text-[11px] text-muted-foreground">
+          {isPiAccount(c) ? "Pi Commerce account" : c.provider === "sip" ? `SIP · ${account?.name ?? "trunk"}` : account?.name ?? "Your account"}
+        </p>
+      </div>
+    </div>
   );
 }
 

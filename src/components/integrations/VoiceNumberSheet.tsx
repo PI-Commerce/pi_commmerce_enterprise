@@ -17,12 +17,12 @@ import { cn } from "@/lib/utils";
 import {
   AFTER_HOURS_LABEL, NUMBER_TYPE_LABEL, PI_SIP_IPS, REPUTATION_LABEL, SIP_AUTH_LABEL, SIP_TRANSPORT_LABEL,
   UNAVAILABLE_LABEL, VOICE_PROVIDERS, WEEKDAYS,
-  agentById, agentsCallingFrom, answerRate, connectionLabel, formatInr, healthIssues, makesOutgoing, pct,
+  agentById, agentsCallingFrom, answerRate, formatRental, healthIssues, isPiAccount, makesOutgoing, pct,
   pickupRate, takesIncoming, voiceAgentOptions,
   type AfterHoursAction, type InboundRouting, type UnavailableAction, type VoiceNumber, type VoiceNumberUse,
 } from "@/lib/voice-numbers";
 import { getProviderAccount, releaseVoiceNumber, updateVoiceNumber } from "@/lib/voice-store";
-import { HealthBadge, TONE_BADGE } from "@/components/integrations/VoiceNumbers";
+import { HealthBadge, ProviderMark, TONE_BADGE } from "@/components/integrations/VoiceNumbers";
 
 const PHONE_RE = /^\+\d[\d\s-]{7,17}$/;
 
@@ -83,8 +83,8 @@ export function VoiceNumberSheet({ number, onClose }: { number: VoiceNumber | un
     onClose();
   };
 
-  // A number bought here goes back to the carrier; anything else is only disconnected from Pi Commerce.
-  const bought = number?.connection.kind === "pi";
+  // A number on Pi Commerce's own account goes back to the carrier; one in your account or trunk is only disconnected.
+  const bought = number ? isPiAccount(number.connection) : false;
   const releaseVerb = bought ? "Release" : "Disconnect";
 
   const release = () => {
@@ -181,7 +181,7 @@ function Header({ n, saved }: { n: VoiceNumber; saved: VoiceNumber }) {
     <div className="pr-8">
       <SheetTitle className="font-mono text-[20px] tabular-nums tracking-tight">{n.e164}</SheetTitle>
       <SheetDescription className="mt-1 text-[12.5px]">
-        {NUMBER_TYPE_LABEL[n.type]} · {n.city} · {connectionLabel(n.connection)} · Added {n.addedOn}{n.test ? " · Test line" : ""}
+        {NUMBER_TYPE_LABEL[n.type]} · {n.city} · {VOICE_PROVIDERS[n.connection.provider].name} · Added {n.addedOn}{n.test ? " · Test line" : ""}
       </SheetDescription>
       {issues.length === 0 ? (
         <div className="mt-3"><HealthBadge tone="good" label="Healthy" /></div>
@@ -439,43 +439,46 @@ function UsageBlock({ n }: { n: VoiceNumber }) {
 
 /* --------------------------- Connection --------------------------- */
 
-/** Who the number stays with when it is disconnected from Pi Commerce. */
+/** Who the number stays with when it is removed from Pi Commerce. */
 function connectionOwner(n: VoiceNumber): string {
   const c = n.connection;
-  if (c.kind === "provider") return `your ${VOICE_PROVIDERS[c.provider].name} account`;
-  if (c.kind === "sip") return c.carrier === "Other" ? "your carrier" : c.carrier;
-  return "Pi Commerce";
+  const account = getProviderAccount(c.accountId);
+  if (c.provider === "sip") return account?.trunk?.carrier && account.trunk.carrier !== "Other" ? account.trunk.carrier : "your carrier";
+  return account ? account.name : `your ${VOICE_PROVIDERS[c.provider].name} account`;
 }
 
-/** Where the number comes from: bought here, imported from a provider account, or a SIP trunk. */
+/**
+ * Where the number comes from: the provider, the telephony account it lives in
+ * (Pi Commerce's own account or one of yours), the rental and who bills it.
+ * SIP numbers also show their trunk and the address to send incoming calls to.
+ */
 function ConnectionBlock({ n }: { n: VoiceNumber }) {
   const c = n.connection;
+  const info = VOICE_PROVIDERS[c.provider];
+  const onPi = isPiAccount(c);
+  const account = getProviderAccount(c.accountId);
+  const trunk = account?.trunk;
 
-  if (c.kind === "pi") {
+  if (c.provider !== "sip") {
+    const billedBy = onPi ? "Pi Commerce" : info.name;
     return (
       <Block title="Connection" icon={Plug}>
         <div className="grid grid-cols-2 gap-3">
-          <Readout label="Provided by" value="Pi Commerce" />
-          <Readout label="Monthly rental" value={`${formatInr(c.monthlyInr)} / month`} />
+          <div className="flex min-w-0 items-center gap-2.5 rounded-lg border border-border bg-card px-3 py-2.5">
+            <ProviderMark provider={c.provider} small />
+            <div className="min-w-0">
+              <p className="text-[11px] text-muted-foreground">Provider</p>
+              <p className="truncate text-[13px] font-medium">{info.name}</p>
+            </div>
+          </div>
+          <Readout label="Account" value={onPi ? "Pi Commerce" : account?.name ?? "Disconnected"} />
+          <Readout label="Rental" value={c.rental ? formatRental(c.rental) : "None from Pi Commerce"} />
+          <Readout label="Billed by" value={billedBy} />
         </div>
         <p className="text-[11.5px] text-muted-foreground">
-          Billed on your Pi Commerce invoice, with calls charged per minute. Releasing the number stops the rental.
-        </p>
-      </Block>
-    );
-  }
-
-  if (c.kind === "provider") {
-    const info = VOICE_PROVIDERS[c.provider];
-    const account = getProviderAccount(c.accountId);
-    return (
-      <Block title="Connection" icon={Plug}>
-        <div className="grid grid-cols-2 gap-3">
-          <Readout label="Imported from" value={info.name} />
-          <Readout label="Account" value={account?.accountRef ?? "Disconnected"} mono />
-        </div>
-        <p className="text-[11.5px] text-muted-foreground">
-          {info.setup} {info.name} keeps billing the number and its call minutes.
+          {onPi
+            ? `Bought on Pi Commerce's ${info.name} account and billed on your Pi Commerce invoice, with calls charged per minute. Releasing the number stops the rental.`
+            : `${c.rental ? "Bought in" : "Imported from"} ${account?.name ?? `your ${info.name} account`}. ${info.setup} ${info.name} bills the number and its call minutes.`}
         </p>
       </Block>
     );
@@ -491,13 +494,16 @@ function ConnectionBlock({ n }: { n: VoiceNumber }) {
   return (
     <Block title="SIP trunk" icon={Server}>
       <div className="grid grid-cols-2 gap-3">
-        <Readout label="Carrier" value={c.carrier} />
-        <Readout label="Trunk" value={c.trunkName} />
-        <Readout label="Authentication" value={c.auth === "credentials" && c.username ? `${SIP_AUTH_LABEL[c.auth]} (${c.username})` : SIP_AUTH_LABEL[c.auth]} />
-        <Readout label="Transport" value={SIP_TRANSPORT_LABEL[c.transport]} />
+        <Readout label="Trunk" value={account?.name ?? "Disconnected"} />
+        <Readout label="Carrier" value={trunk?.carrier ?? "-"} />
+        <Readout
+          label="Authentication"
+          value={trunk ? (trunk.auth === "credentials" && trunk.username ? `${SIP_AUTH_LABEL[trunk.auth]} (${trunk.username})` : SIP_AUTH_LABEL[trunk.auth]) : "-"}
+        />
+        <Readout label="Transport" value={trunk ? SIP_TRANSPORT_LABEL[trunk.transport] : "-"} />
         {makesOutgoing(n) && (
           <div className="col-span-2">
-            <Readout label="Outgoing calls go to" value={c.terminationUri ?? "Not set"} mono />
+            <Readout label="Outgoing calls go to" value={trunk?.terminationUri ?? "Not set"} mono />
           </div>
         )}
       </div>
@@ -508,8 +514,8 @@ function ConnectionBlock({ n }: { n: VoiceNumber }) {
           <Button variant="outline" size="sm" onClick={copy} className="h-9 gap-1.5 text-xs"><Copy className="h-3.5 w-3.5" /> Copy</Button>
         </div>
         <p className="mt-1.5 text-[11.5px] text-muted-foreground">
-          Point this number's incoming route on your trunk at this address.
-          {c.auth === "ip" && <> Allow <span className="font-mono text-foreground">{PI_SIP_IPS.join(", ")}</span> on the trunk.</>}
+          Point this number's incoming route on your trunk at this address. Your carrier bills the number and its call minutes.
+          {trunk?.auth === "ip" && <> Allow <span className="font-mono text-foreground">{PI_SIP_IPS.join(", ")}</span> on the trunk.</>}
         </p>
       </div>
     </Block>

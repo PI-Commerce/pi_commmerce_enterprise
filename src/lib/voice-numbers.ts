@@ -16,8 +16,10 @@ import { AGENT_RECORDS, type AgentRecord } from "@/lib/agent-data";
 
 export type VoiceNumberType = "local" | "toll_free";
 export type VoiceNumberUse = "inbound" | "outbound" | "both";
-/** Telephony providers whose numbers can be imported with an account connection. */
-export type VoiceProviderId = "exotel" | "twilio" | "plivo" | "vonage" | "telnyx";
+/** Telephony providers a number can come from. "sip" is any carrier or PBX on a SIP trunk. */
+export type VoiceProviderId =
+  | "exotel" | "plivo" | "ozonetel" | "tata" | "knowlarity" | "mcube" | "twilio" | "telnyx" | "vonage" | "sip";
+export type VoiceCountry = "IN" | "US" | "GB";
 export type SipAuth = "ip" | "credentials";
 export type SipTransport = "udp" | "tcp" | "tls";
 export type VoiceNumberStatus = "active" | "activating";
@@ -77,27 +79,27 @@ export type VoiceNumberStats = {
   daily: number[];
 };
 
+/** Number rental: `amountInr` every `months` months. */
+export type Rental = { amountInr: number; months: number };
+
+/** Telephony account id for Pi Commerce's own account with a provider. */
+export const PI_ACCOUNT = "pi";
+
 /**
- * Where a number comes from, and so who bills it and how calls reach us:
- *  - pi: bought in Pi Commerce, billed on the Pi Commerce invoice.
- *  - provider: imported from a connected Twilio / Exotel / ... account; that
- *    provider keeps billing it and we set up its call routing through their API.
- *  - sip: any carrier or PBX connected over a SIP trunk.
+ * Where a number comes from:
+ *  - `provider`: the telco that holds the number (Exotel, Plivo, ..., or a SIP trunk).
+ *  - `accountId`: the telephony account it lives in. PI_ACCOUNT means Pi Commerce's
+ *    own account with that provider, so Pi Commerce bills the rental. Anything
+ *    else is one of your connected accounts (or SIP trunks), so the provider
+ *    bills you directly.
+ *  - `rental`: set when the number was bought here; absent when imported or
+ *    added by hand.
  */
-export type NumberConnection =
-  | { kind: "pi"; monthlyInr: number }
-  | { kind: "provider"; provider: VoiceProviderId; accountId: string }
-  | {
-      kind: "sip";
-      carrier: string;
-      trunkName: string;
-      transport: SipTransport;
-      auth: SipAuth;
-      /** SIP username, when `auth` is "credentials". */
-      username?: string;
-      /** The carrier's SIP URI that outgoing calls are sent to. */
-      terminationUri?: string;
-    };
+export type NumberConnection = {
+  provider: VoiceProviderId;
+  accountId: string;
+  rental?: Rental;
+};
 
 export type VoiceNumber = {
   id: string;
@@ -139,106 +141,278 @@ export type ProviderField = {
 export type VoiceProviderInfo = {
   name: string;
   blurb: string;
-  /** Credentials asked for when connecting an account. */
+  /** Countries it has numbers in. */
+  countries: VoiceCountry[];
+  /** Pi Commerce sells this provider's numbers from its own account. */
+  piSells: boolean;
+  /**
+   * Its API lists and buys numbers, so a connected account gets "Buy new" and
+   * "Import your own". Otherwise numbers are added by hand.
+   */
+  lists: boolean;
+  /** Credentials asked for when connecting an account (not used for SIP trunks). */
   fields: ProviderField[];
-  /** What we change in the provider account when a number is imported. */
+  /** What we set up in the provider account so its calls reach Pi Commerce. */
   setup: string;
+  /** Monogram tint. */
+  tint: string;
 };
 
 export const VOICE_PROVIDERS: Record<VoiceProviderId, VoiceProviderInfo> = {
   exotel: {
     name: "Exotel",
     blurb: "ExoPhones across India",
+    countries: ["IN"],
+    piSells: true,
+    lists: true,
     fields: [
       { key: "sid", label: "Account SID", placeholder: "e.g. acmecorp1" },
       { key: "key", label: "API key", placeholder: "From Exotel > Settings > API" },
       { key: "token", label: "API token", placeholder: "Your Exotel API token", secret: true },
-      { key: "cluster", label: "Cluster", options: ["Mumbai (api.in.exotel.com)", "Singapore (api.exotel.com)"] },
+      { key: "subdomain", label: "Subdomain", options: ["api.in.exotel.com (Mumbai)", "api.exotel.com (Singapore)"] },
     ],
-    setup: "We add a Pi Commerce call flow in your Exotel account and attach the number to it.",
+    setup: "We attach the number to a Pi Commerce call flow in your Exotel account.",
+    tint: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  },
+  plivo: {
+    name: "Plivo",
+    blurb: "Indian and global numbers",
+    countries: ["IN", "US", "GB"],
+    piSells: true,
+    lists: true,
+    fields: [
+      { key: "sid", label: "Auth ID", placeholder: "From the Plivo console overview" },
+      { key: "token", label: "Auth token", placeholder: "Your Plivo auth token", secret: true },
+    ],
+    setup: "We link the number to a Pi Commerce application in your Plivo account.",
+    tint: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  },
+  ozonetel: {
+    name: "Ozonetel",
+    blurb: "CloudAgent numbers in India",
+    countries: ["IN"],
+    piSells: false,
+    lists: false,
+    fields: [
+      { key: "sid", label: "Username", placeholder: "Your CloudAgent username" },
+      { key: "token", label: "API key", placeholder: "Your Ozonetel API key", secret: true },
+    ],
+    setup: "We point the number's call flow in your Ozonetel account at Pi Commerce.",
+    tint: "bg-teal-500/10 text-teal-700 dark:text-teal-300",
+  },
+  tata: {
+    name: "Tata Tele",
+    blurb: "Smartflo numbers across India",
+    countries: ["IN"],
+    piSells: true,
+    lists: false,
+    fields: [
+      { key: "sid", label: "Smartflo account ID", placeholder: "e.g. 7300112" },
+      { key: "token", label: "API token", placeholder: "Your Smartflo API token", secret: true },
+    ],
+    setup: "We route the number to Pi Commerce through your Tata Tele Smartflo account.",
+    tint: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
+  },
+  knowlarity: {
+    name: "Knowlarity",
+    blurb: "SuperReceptionist numbers",
+    countries: ["IN"],
+    piSells: false,
+    lists: false,
+    fields: [
+      { key: "sid", label: "SR API key", placeholder: "From Knowlarity > Settings > API" },
+      { key: "token", label: "Authorization key", placeholder: "Your Knowlarity authorization key", secret: true },
+    ],
+    setup: "We point the number's call flow in your Knowlarity account at Pi Commerce.",
+    tint: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  },
+  mcube: {
+    name: "Mcube",
+    blurb: "Virtual numbers in India",
+    countries: ["IN"],
+    piSells: false,
+    lists: false,
+    fields: [
+      { key: "sid", label: "API token", placeholder: "Your Mcube API token", secret: true },
+    ],
+    setup: "We point the number's call flow in your Mcube account at Pi Commerce.",
+    tint: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
   },
   twilio: {
     name: "Twilio",
-    blurb: "Numbers in 100+ countries",
+    blurb: "Numbers in the US and UK",
+    countries: ["US", "GB"],
+    piSells: true,
+    lists: true,
     fields: [
       { key: "sid", label: "Account SID", placeholder: "AC followed by 32 characters" },
       { key: "token", label: "Auth token", placeholder: "Your Twilio auth token", secret: true },
     ],
     setup: "We point the number's incoming calls at Pi Commerce in your Twilio account. Nothing else on the number changes.",
+    tint: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
   },
-  plivo: {
-    name: "Plivo",
-    blurb: "Indian and global numbers",
+  telnyx: {
+    name: "Telnyx",
+    blurb: "Numbers in the US and UK",
+    countries: ["US", "GB"],
+    piSells: false,
+    lists: true,
     fields: [
-      { key: "sid", label: "Auth ID", placeholder: "From the Plivo console overview" },
-      { key: "token", label: "Auth token", placeholder: "Your Plivo auth token", secret: true },
+      { key: "sid", label: "API key", placeholder: "KEY followed by your key", secret: true },
     ],
-    setup: "We create a Pi Commerce application in your Plivo account and link the number to it.",
+    setup: "We attach the number to a Pi Commerce connection in your Telnyx account.",
+    tint: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   },
   vonage: {
     name: "Vonage",
-    blurb: "Global numbers",
+    blurb: "Numbers in the US and UK",
+    countries: ["US", "GB"],
+    piSells: false,
+    lists: true,
     fields: [
       { key: "sid", label: "API key", placeholder: "From the Vonage dashboard" },
       { key: "token", label: "API secret", placeholder: "Your Vonage API secret", secret: true },
     ],
     setup: "We link the number to a Pi Commerce voice application in your Vonage account.",
+    tint: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
   },
-  telnyx: {
-    name: "Telnyx",
-    blurb: "Global numbers on its own network",
-    fields: [
-      { key: "sid", label: "API key", placeholder: "KEY followed by your key", secret: true },
-    ],
-    setup: "We attach the number to a Pi Commerce connection in your Telnyx account.",
+  sip: {
+    name: "SIP trunk",
+    blurb: "Any carrier or PBX",
+    countries: ["IN", "US", "GB"],
+    piSells: false,
+    lists: false,
+    fields: [],
+    setup: "Point the number's incoming route on your trunk at its Pi Commerce SIP address.",
+    tint: "bg-secondary text-muted-foreground",
   },
 };
 
-export const PROVIDER_IDS: VoiceProviderId[] = ["exotel", "twilio", "plivo", "vonage", "telnyx"];
+/** Order of the provider list when adding a number. */
+export const PROVIDER_IDS: VoiceProviderId[] = [
+  "exotel", "plivo", "ozonetel", "tata", "knowlarity", "mcube", "twilio", "telnyx", "vonage", "sip",
+];
 
-/** A connected provider account that numbers can be imported from. */
+/** A SIP trunk's settings. A trunk is the "account" for SIP numbers. */
+export type SipTrunk = {
+  carrier: string;
+  transport: SipTransport;
+  auth: SipAuth;
+  /** SIP username, when `auth` is "credentials". */
+  username?: string;
+  /** The carrier's SIP URI that outgoing calls are sent to. */
+  terminationUri?: string;
+};
+
+/** One of your telephony accounts: a connected provider account, or a SIP trunk. */
 export type ProviderAccount = {
   id: string;
   provider: VoiceProviderId;
-  /** Masked account reference, e.g. "acmecorp1 · Mumbai" or "AC…41f2". */
+  /** Your name for it, e.g. "Exotel Mumbai". */
+  name: string;
+  /** Masked reference, e.g. "acmecorp1 · api.in.exotel.com" or "AC…41f2". */
   accountRef: string;
   connectedOn: string;
+  trunk?: SipTrunk;
 };
 
 export const SEED_PROVIDER_ACCOUNTS: ProviderAccount[] = [
-  { id: "pa_exotel", provider: "exotel", accountRef: "acmecorp1 · Mumbai", connectedOn: "12 Mar 2026" },
-  { id: "pa_twilio", provider: "twilio", accountRef: "AC…41f2", connectedOn: "18 Jun 2026" },
+  { id: "pa_exotel", provider: "exotel", name: "Exotel Mumbai", accountRef: "acmecorp1 · api.in.exotel.com", connectedOn: "12 Mar 2026" },
+  { id: "pa_twilio", provider: "twilio", name: "ACME US", accountRef: "AC…41f2", connectedOn: "18 Jun 2026" },
+  {
+    id: "pa_sip_pune",
+    provider: "sip",
+    name: "ACME contact centre trunk",
+    accountRef: "Tata Tele Business Services · TLS",
+    connectedOn: "21 Aug 2026",
+    trunk: { carrier: "Tata Tele Business Services", transport: "tls", auth: "ip", terminationUri: "sip:trunk.acmecorp.internal:5061" },
+  },
 ];
 
-/** A number sitting in a provider account, as listed when importing. */
-export type ProviderNumber = { e164: string; type: VoiceNumberType; city: string };
+/** Countries numbers can be bought in, their regions and cities. */
+export const VOICE_COUNTRIES: Record<VoiceCountry, {
+  name: string;
+  regions: { name: string; cities: { name: string; code: string }[] }[];
+  /** Toll-free prefix, when toll-free numbers are sold there. */
+  tollFree?: string;
+  /** Numbers are registered to the business (Indian DoT rules). */
+  kyc: boolean;
+}> = {
+  IN: {
+    name: "India",
+    regions: [
+      { name: "Maharashtra", cities: [{ name: "Mumbai", code: "22" }, { name: "Pune", code: "20" }] },
+      { name: "Karnataka", cities: [{ name: "Bengaluru", code: "80" }] },
+      { name: "Delhi", cities: [{ name: "Delhi", code: "11" }] },
+      { name: "Tamil Nadu", cities: [{ name: "Chennai", code: "44" }] },
+      { name: "Telangana", cities: [{ name: "Hyderabad", code: "40" }] },
+      { name: "West Bengal", cities: [{ name: "Kolkata", code: "33" }] },
+    ],
+    tollFree: "1800",
+    kyc: true,
+  },
+  US: {
+    name: "United States",
+    regions: [
+      { name: "California", cities: [{ name: "San Francisco", code: "415" }] },
+      { name: "New York", cities: [{ name: "New York", code: "212" }] },
+      { name: "Illinois", cities: [{ name: "Chicago", code: "312" }] },
+    ],
+    tollFree: "888",
+    kyc: false,
+  },
+  GB: {
+    name: "United Kingdom",
+    regions: [
+      { name: "England", cities: [{ name: "London", code: "20" }, { name: "Manchester", code: "161" }] },
+    ],
+    kyc: false,
+  },
+};
 
-/** Numbers each provider account returns when we list them. */
-export const PROVIDER_INVENTORY: Record<VoiceProviderId, ProviderNumber[]> = {
+/**
+ * Rental for a number bought here. On Pi Commerce's account it is Pi Commerce's
+ * rate, billed on the Pi Commerce invoice; on your own account it is the
+ * provider's list rate, billed by the provider.
+ */
+export function rentalFor(country: VoiceCountry, type: VoiceNumberType, onPiAccount: boolean): Rental {
+  if (country === "IN") {
+    if (type === "toll_free") return { amountInr: onPiAccount ? 4497 : 3900, months: 3 };
+    return { amountInr: onPiAccount ? 1497 : 1200, months: 3 };
+  }
+  if (country === "US") return { amountInr: type === "toll_free" ? (onPiAccount ? 399 : 199) : (onPiAccount ? 299 : 99), months: 1 };
+  return { amountInr: onPiAccount ? 349 : 149, months: 1 };
+}
+
+/** A number sitting in one of your provider accounts, as listed when importing. */
+export type ProviderNumber = { e164: string; type: VoiceNumberType; city: string; region: string };
+
+/** Numbers each provider account returns when we list them (providers that list only). */
+export const PROVIDER_INVENTORY: Partial<Record<VoiceProviderId, ProviderNumber[]>> = {
   exotel: [
-    { e164: "+91 1800 266 4411", type: "toll_free", city: "India (national)" },
-    { e164: "+91 80 6948 1120", type: "local", city: "Bengaluru" },
-    { e164: "+91 22 4893 7720", type: "local", city: "Mumbai" },
-    { e164: "+91 1800 572 9031", type: "toll_free", city: "India (national)" },
-  ],
-  twilio: [
-    { e164: "+1 415 555 0132", type: "local", city: "San Francisco" },
-    { e164: "+1 628 555 0190", type: "local", city: "San Francisco" },
-    { e164: "+1 888 555 0117", type: "toll_free", city: "United States (national)" },
-    { e164: "+44 20 3868 4410", type: "local", city: "London" },
+    { e164: "+91 1800 266 4411", type: "toll_free", city: "India (national)", region: "National" },
+    { e164: "+91 80 6948 1120", type: "local", city: "Bengaluru", region: "Karnataka" },
+    { e164: "+91 22 4893 7720", type: "local", city: "Mumbai", region: "Maharashtra" },
+    { e164: "+91 1800 572 9031", type: "toll_free", city: "India (national)", region: "National" },
   ],
   plivo: [
-    { e164: "+91 80 4568 1190", type: "local", city: "Bengaluru" },
-    { e164: "+91 11 4733 2810", type: "local", city: "Delhi" },
-    { e164: "+1 650 555 0145", type: "local", city: "Palo Alto" },
+    { e164: "+91 80 4568 1190", type: "local", city: "Bengaluru", region: "Karnataka" },
+    { e164: "+91 11 4733 2810", type: "local", city: "Delhi", region: "Delhi" },
+    { e164: "+1 650 555 0145", type: "local", city: "Palo Alto", region: "California" },
+  ],
+  twilio: [
+    { e164: "+1 415 555 0132", type: "local", city: "San Francisco", region: "California" },
+    { e164: "+1 628 555 0190", type: "local", city: "San Francisco", region: "California" },
+    { e164: "+1 888 555 0117", type: "toll_free", city: "United States (national)", region: "National" },
+    { e164: "+44 20 7946 0410", type: "local", city: "London", region: "England" },
   ],
   vonage: [
-    { e164: "+44 20 3318 7710", type: "local", city: "London" },
-    { e164: "+1 212 555 0176", type: "local", city: "New York" },
+    { e164: "+44 20 7946 0771", type: "local", city: "London", region: "England" },
+    { e164: "+1 212 555 0176", type: "local", city: "New York", region: "New York" },
   ],
   telnyx: [
-    { e164: "+1 312 555 0164", type: "local", city: "Chicago" },
-    { e164: "+44 161 555 0122", type: "local", city: "Manchester" },
+    { e164: "+1 312 555 0164", type: "local", city: "Chicago", region: "Illinois" },
+    { e164: "+44 161 496 0122", type: "local", city: "Manchester", region: "England" },
   ],
 };
 
@@ -253,17 +427,15 @@ export const SIP_AUTH_LABEL: Record<SipAuth, string> = { ip: "IP allowlist", cre
 /** Pi Commerce signalling addresses a carrier allowlists for IP-authenticated trunks. */
 export const PI_SIP_IPS = ["203.0.113.10", "203.0.113.11"];
 
-/** Short "where it comes from" label: "Pi Commerce", "Exotel", "SIP · Airtel". */
-export function connectionLabel(c: NumberConnection): string {
-  if (c.kind === "pi") return "Pi Commerce";
-  if (c.kind === "provider") return VOICE_PROVIDERS[c.provider].name;
-  return `SIP · ${c.carrier}`;
-}
+export const isPiAccount = (c: NumberConnection) => c.accountId === PI_ACCOUNT;
 
 /** Digits only, for comparing numbers typed in different formats. */
 export const phoneDigits = (s: string) => s.replace(/[^\d]/g, "");
 
 export const formatInr = (v: number) => `₹${v.toLocaleString("en-IN")}`;
+
+/** "₹1,497 / 3 months" or "₹299 / month". */
+export const formatRental = (r: Rental) => `${formatInr(r.amountInr)} / ${r.months === 1 ? "month" : `${r.months} months`}`;
 
 export const USE_LABEL: Record<VoiceNumberUse, string> = {
   inbound: "Incoming",
@@ -329,7 +501,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     city: "India (national)",
     status: "active",
     use: "inbound",
-    connection: { kind: "provider", provider: "exotel", accountId: "pa_exotel" },
+    connection: { provider: "exotel", accountId: "pa_exotel" },
     addedOn: "12 Mar 2026",
     inbound: {
       agentId: "a_support_voice",
@@ -355,7 +527,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     city: "Mumbai",
     status: "active",
     use: "both",
-    connection: { kind: "pi", monthlyInr: 750 },
+    connection: { provider: "plivo", accountId: PI_ACCOUNT, rental: { amountInr: 1497, months: 3 } },
     addedOn: "04 Feb 2026",
     inbound: {
       ...defaultInboundRouting("a_voice_react"),
@@ -373,14 +545,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     city: "Pune",
     status: "active",
     use: "inbound",
-    connection: {
-      kind: "sip",
-      carrier: "Tata Tele Business Services",
-      trunkName: "ACME contact centre trunk",
-      transport: "tls",
-      auth: "ip",
-      terminationUri: "sip:trunk.acmecorp.internal:5061",
-    },
+    connection: { provider: "sip", accountId: "pa_sip_pune" },
     addedOn: "21 Aug 2026",
     inbound: {
       agentId: "a_support_voice",
@@ -406,7 +571,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     city: "Delhi",
     status: "active",
     use: "both",
-    connection: { kind: "pi", monthlyInr: 750 },
+    connection: { provider: "plivo", accountId: PI_ACCOUNT, rental: { amountInr: 1497, months: 3 } },
     addedOn: "04 Feb 2026",
     inbound: {
       ...defaultInboundRouting("a_winback"),
@@ -424,7 +589,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     status: "active",
     use: "both",
     test: true,
-    connection: { kind: "pi", monthlyInr: 750 },
+    connection: { provider: "exotel", accountId: PI_ACCOUNT, rental: { amountInr: 1497, months: 3 } },
     addedOn: "10 Jan 2026",
     inbound: {
       ...defaultInboundRouting("a_support_voice"),
@@ -442,7 +607,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     city: "San Francisco",
     status: "active",
     use: "outbound",
-    connection: { kind: "provider", provider: "twilio", accountId: "pa_twilio" },
+    connection: { provider: "twilio", accountId: "pa_twilio" },
     addedOn: "18 Jun 2026",
     inbound: defaultInboundRouting(),
     reputation: "good",
