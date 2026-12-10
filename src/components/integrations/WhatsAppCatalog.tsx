@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,6 +26,7 @@ import { useSelectedWaba } from "@/lib/waba-store";
 import { ProductDialog } from "@/components/catalog/ProductDialog";
 import { CatalogPickerDialog } from "@/components/catalog/CatalogPickerDialog";
 import {
+  AVAILABLE_CATALOGS,
   INITIAL_CATALOG_BY_WABA,
   PRODUCT_AVAILABILITIES,
   SEED_PRODUCTS,
@@ -38,6 +39,15 @@ import {
   type CatalogSet,
   type ProductAvailability,
 } from "@/lib/catalog-seed";
+import {
+  createCatalogProduct,
+  createCatalogSet,
+  deleteCatalogProduct,
+  fetchCatalogProducts,
+  fetchCatalogSets,
+  isRealMeta,
+  updateCatalogProduct,
+} from "@/lib/meta-api";
 
 type Sub = "items" | "sets";
 
@@ -59,26 +69,39 @@ const AVAIL_TONE: Record<ProductAvailability, string> = {
  */
 export function WhatsAppCatalog() {
   const waba = useSelectedWaba();
+  const real = isRealMeta();
 
-  // WABA → catalogId mapping is stateful: picking a catalog in the picker
-  // updates it live. Initial values come from Meta's commerce_settings; in
-  // this demo they're seeded via INITIAL_CATALOG_BY_WABA.
-  const [assignments, setAssignments] = useState<Record<string, string | null>>(INITIAL_CATALOG_BY_WABA);
+  // WABA → catalogId mapping is stateful. In seed mode we start from the
+  // demo defaults; in real mode we start empty so the user picks via the
+  // Link a catalog CTA (safer: never auto-assigns a real catalog to a real
+  // WABA on first render).
+  const [assignments, setAssignments] = useState<Record<string, string | null>>(
+    real ? {} : INITIAL_CATALOG_BY_WABA,
+  );
+  // Cache of catalog metadata keyed by catalogId. Hydrated on pick (from the
+  // picker's own fetched list) and seeded with the known seed catalogs so
+  // connection lookup works in either mode.
+  const [catalogCache, setCatalogCache] = useState<Record<string, AvailableCatalog>>(
+    () => Object.fromEntries(AVAILABLE_CATALOGS.map((c) => [c.catalogId, c])),
+  );
   const [pickerOpen, setPickerOpen] = useState(false);
 
   const currentCatalogId = waba ? assignments[waba.id] ?? null : null;
-  const connection = catalogById(currentCatalogId);
+  const connection = currentCatalogId
+    ? (catalogCache[currentCatalogId] ?? catalogById(currentCatalogId))
+    : null;
 
-  function handlePick(catalogId: string) {
+  function handlePick(catalog: AvailableCatalog) {
     if (!waba) return;
-    setAssignments((prev) => ({ ...prev, [waba.id]: catalogId }));
-    const picked = catalogById(catalogId);
-    toast.success(`${picked?.catalogName ?? "Catalog"} linked to ${waba.name}`);
+    setCatalogCache((prev) => ({ ...prev, [catalog.catalogId]: catalog }));
+    setAssignments((prev) => ({ ...prev, [waba.id]: catalog.catalogId }));
+    toast.success(`${catalog.catalogName} linked to ${waba.name}`);
   }
 
   return (
     <div className="h-full overflow-y-auto">
       <div className="px-8 pb-8 pt-6">
+        {real && <RealMetaBadge />}
         {connection
           ? <LinkedCatalog connection={connection} wabaName={waba?.name ?? ""} onChangeCatalog={() => setPickerOpen(true)} />
           : <NoCatalog wabaName={waba?.name ?? ""} onLinkCatalog={() => setPickerOpen(true)} />}
@@ -91,6 +114,20 @@ export function WhatsAppCatalog() {
         wabaName={waba?.name ?? ""}
         onPick={handlePick}
       />
+    </div>
+  );
+}
+
+/** Small banner shown at the top of the Catalog tab when VITE_USE_REAL_META
+ *  is on. Reminds the author that every write hits Meta's real Business
+ *  Manager, not a local mock. */
+function RealMetaBadge() {
+  return (
+    <div className="mb-3 flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-[12px] text-warning">
+      <span className="rounded-full bg-warning px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-warning-foreground">Live Meta</span>
+      <span>
+        Writes hit Meta Commerce Manager under <span className="font-mono text-[11.5px]">One97 Communications</span>. Use the <span className="font-mono">Catalogue_Products_test</span> catalog for demo items.
+      </span>
     </div>
   );
 }
@@ -131,8 +168,40 @@ function LinkedCatalog({
   onChangeCatalog: () => void;
 }) {
   const [sub, setSub] = useState<Sub>("items");
-  const [products, setProducts] = useState<CatalogProduct[]>(SEED_PRODUCTS);
-  const [sets, setSets]         = useState<CatalogSet[]>(SEED_SETS);
+  const [products, setProducts] = useState<CatalogProduct[]>(() => (isRealMeta() ? [] : SEED_PRODUCTS));
+  const [sets, setSets]         = useState<CatalogSet[]>(() => (isRealMeta() ? [] : SEED_SETS));
+  const [loading, setLoading]   = useState(false);
+
+  // Real-mode: whenever the connected catalog changes, pull items + sets from
+  // Meta. Seed-mode: reset to the baked-in seed so switching catalogs does not
+  // show stale data from the previously picked one.
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      if (!isRealMeta()) {
+        setProducts(SEED_PRODUCTS);
+        setSets(SEED_SETS);
+        return;
+      }
+      setLoading(true);
+      try {
+        const live = await fetchCatalogProducts(connection.catalogId);
+        if (cancelled) return;
+        setProducts(live);
+        const liveSets = await fetchCatalogSets(connection.catalogId, live);
+        if (cancelled) return;
+        setSets(liveSets);
+      } catch (e) {
+        if (!cancelled) {
+          toast.error("Could not load catalog from Meta", { description: (e as Error).message });
+        }
+      } finally {
+        if (!cancelled) setLoading(false);
+      }
+    }
+    void load();
+    return () => { cancelled = true; };
+  }, [connection.catalogId]);
 
   return (
     <>
@@ -177,8 +246,8 @@ function LinkedCatalog({
       </div>
 
       <div className="mt-5">
-        {sub === "items" && <ItemsSection products={products} setProducts={setProducts} />}
-        {sub === "sets"  && <SetsSection  sets={sets}         setSets={setSets} />}
+        {sub === "items" && <ItemsSection catalogId={connection.catalogId} products={products} setProducts={setProducts} loading={loading} />}
+        {sub === "sets"  && <SetsSection  catalogId={connection.catalogId} sets={sets} setSets={setSets} products={products} loading={loading} />}
       </div>
     </>
   );
@@ -220,10 +289,12 @@ function SubTab({
 /* ------------------------------------------------------------------ */
 
 function ItemsSection({
-  products, setProducts,
+  catalogId, products, setProducts, loading,
 }: {
+  catalogId: string;
   products: CatalogProduct[];
   setProducts: React.Dispatch<React.SetStateAction<CatalogProduct[]>>;
+  loading?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [fAvail, setFAvail] = useState<"all" | ProductAvailability>("all");
@@ -242,16 +313,44 @@ function ItemsSection({
     });
   }, [products, query, fAvail, fSet]);
 
-  function handleSave(p: CatalogProduct) {
+  async function handleSave(p: CatalogProduct) {
+    const isNew = !products.some((x) => x.id === p.id);
+    if (isRealMeta()) {
+      try {
+        if (isNew) {
+          const { id } = await createCatalogProduct(catalogId, p);
+          const saved = { ...p, id };
+          setProducts((prev) => [saved, ...prev]);
+          toast.success(`Created ${p.name} in Meta`);
+        } else {
+          await updateCatalogProduct(p.id, p);
+          setProducts((prev) => prev.map((x) => (x.id === p.id ? p : x)));
+          toast.success(`Updated ${p.name} in Meta`);
+        }
+      } catch (e) {
+        toast.error("Meta rejected the save", { description: (e as Error).message });
+      }
+      return;
+    }
+    // Seed mode: local-only insert/update.
     setProducts((prev) => {
       const idx = prev.findIndex((x) => x.id === p.id);
       if (idx === -1) return [p, ...prev];
       const next = [...prev]; next[idx] = p; return next;
     });
   }
-  function handleDelete(p: CatalogProduct) {
+
+  async function handleDelete(p: CatalogProduct) {
+    if (isRealMeta()) {
+      try {
+        await deleteCatalogProduct(p.id);
+      } catch (e) {
+        toast.error("Meta rejected the delete", { description: (e as Error).message });
+        return;
+      }
+    }
     setProducts((prev) => prev.filter((x) => x.id !== p.id));
-    toast.success(`Removed ${p.name} from Meta`);
+    toast.success(`Removed ${p.name}${isRealMeta() ? " from Meta" : ""}`);
   }
 
   return (
@@ -289,9 +388,13 @@ function ItemsSection({
         </div>
       </div>
 
-      {filtered.length === 0 ? (
+      {loading && products.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-12 text-center text-sm text-muted-foreground">
-          No items match the current filters.
+          Loading items from Meta…
+        </div>
+      ) : filtered.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border p-12 text-center text-sm text-muted-foreground">
+          {products.length === 0 ? "This catalog has no items yet." : "No items match the current filters."}
         </div>
       ) : view === "grid" ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5">
@@ -416,10 +519,13 @@ function ItemRowMenu({ onEdit, onDelete }: { onEdit: () => void; onDelete: () =>
 /* ------------------------------------------------------------------ */
 
 function SetsSection({
-  sets, setSets,
+  catalogId, sets, setSets, products, loading,
 }: {
+  catalogId: string;
   sets: CatalogSet[];
   setSets: React.Dispatch<React.SetStateAction<CatalogSet[]>>;
+  products: CatalogProduct[];
+  loading?: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [createOpen, setCreateOpen] = useState(false);
@@ -431,18 +537,36 @@ function SetsSection({
     return sets.filter((s) => s.name.toLowerCase().includes(q));
   }, [sets, query]);
 
-  function handleCreate(name: string, description: string, productIds: string[]) {
+  async function handleCreate(name: string, description: string, productIds: string[]) {
     const now = new Date().toISOString();
+    const retailerIds = productIds
+      .map((id) => products.find((p) => p.id === id)?.retailerId)
+      .filter((x): x is string => !!x);
+    const coverImageUrl = products.find((p) => productIds.includes(p.id))?.imageUrl ?? "";
+
+    if (isRealMeta()) {
+      try {
+        const { id } = await createCatalogSet(catalogId, name, retailerIds);
+        const saved: CatalogSet = {
+          id, name, description, coverImageUrl, productIds,
+          createdAt: now, updatedAt: now,
+        };
+        setSets((prev) => [saved, ...prev]);
+        toast.success(`Created set ${name} in Meta`);
+      } catch (e) {
+        toast.error("Meta rejected the set create", { description: (e as Error).message });
+      }
+      return;
+    }
     const col: CatalogSet = {
       id: `set_${Math.random().toString(36).slice(2, 9)}`,
-      name, description,
-      coverImageUrl: SEED_PRODUCTS.find((p) => productIds.includes(p.id))?.imageUrl ?? "",
-      productIds,
+      name, description, coverImageUrl, productIds,
       createdAt: now, updatedAt: now,
     };
     setSets((prev) => [col, ...prev]);
   }
   function handleDelete(s: CatalogSet) {
+    // Set delete via Meta is additive scope; seed-mode local delete only for v1.
     setSets((prev) => prev.filter((x) => x.id !== s.id));
     toast.success(`Removed ${s.name}`);
   }
@@ -459,14 +583,18 @@ function SetsSection({
         </Button>
       </div>
 
-      {filtered.length === 0 ? (
+      {loading && sets.length === 0 ? (
+        <div className="rounded-lg border border-dashed border-border p-12 text-center text-sm text-muted-foreground">
+          Loading sets from Meta…
+        </div>
+      ) : filtered.length === 0 ? (
         <div className="rounded-lg border border-dashed border-border p-12 text-center text-sm text-muted-foreground">
           No sets yet. Create one to group items for a Multi-Product Message.
         </div>
       ) : (
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
           {filtered.map((c) => {
-            const items = productsBySet(SEED_PRODUCTS, c.id);
+            const items = productsBySet(products, c.id);
             return (
               <div key={c.id} className="group relative overflow-hidden rounded-lg border border-border bg-background transition-colors hover:border-foreground/40">
                 <button type="button" onClick={() => setDetail(c)} className="block w-full text-left">
@@ -516,18 +644,19 @@ function SetsSection({
         </div>
       )}
 
-      <CreateSetDialog open={createOpen} onOpenChange={setCreateOpen} onCreate={handleCreate} />
-      <SetDetailDialog setRecord={detail} onOpenChange={(v) => !v && setDetail(null)} />
+      <CreateSetDialog open={createOpen} onOpenChange={setCreateOpen} onCreate={handleCreate} products={products} />
+      <SetDetailDialog setRecord={detail} products={products} onOpenChange={(v) => !v && setDetail(null)} />
     </div>
   );
 }
 
 function CreateSetDialog({
-  open, onOpenChange, onCreate,
+  open, onOpenChange, onCreate, products,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onCreate: (name: string, description: string, productIds: string[]) => void;
+  products: CatalogProduct[];
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -536,9 +665,9 @@ function CreateSetDialog({
 
   const matching = useMemo(() => {
     const s = q.trim().toLowerCase();
-    if (!s) return SEED_PRODUCTS;
-    return SEED_PRODUCTS.filter((p) => p.name.toLowerCase().includes(s) || p.retailerId.toLowerCase().includes(s));
-  }, [q]);
+    if (!s) return products;
+    return products.filter((p) => p.name.toLowerCase().includes(s) || p.retailerId.toLowerCase().includes(s));
+  }, [q, products]);
 
   const toggle = (id: string) => setProductIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
 
@@ -598,13 +727,14 @@ function CreateSetDialog({
 }
 
 function SetDetailDialog({
-  setRecord, onOpenChange,
+  setRecord, onOpenChange, products,
 }: {
   setRecord: CatalogSet | null;
   onOpenChange: (v: boolean) => void;
+  products: CatalogProduct[];
 }) {
   const open = !!setRecord;
-  const items = setRecord ? productsBySet(SEED_PRODUCTS, setRecord.id) : [];
+  const items = setRecord ? productsBySet(products, setRecord.id) : [];
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[90vh] max-w-[720px] overflow-y-auto">

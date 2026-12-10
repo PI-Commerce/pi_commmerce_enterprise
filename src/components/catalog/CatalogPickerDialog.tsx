@@ -8,6 +8,7 @@ import { Check, ExternalLink, Package, RefreshCw, ShoppingBag } from "lucide-rea
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { AVAILABLE_CATALOGS, type AvailableCatalog } from "@/lib/catalog-seed";
+import { fetchCatalogs, isRealMeta } from "@/lib/meta-api";
 
 /**
  * Catalog picker — shared by the "Change catalog" header action and the
@@ -23,34 +24,60 @@ export function CatalogPickerDialog({
   onOpenChange: (v: boolean) => void;
   currentCatalogId: string | null;
   wabaName: string;
-  onPick: (catalogId: string) => void;
+  onPick: (catalog: AvailableCatalog) => void;
 }) {
   const [selected, setSelected] = useState<string | null>(currentCatalogId);
   const [refreshing, setRefreshing] = useState(false);
   const [lastPulledAt, setLastPulledAt] = useState<Date | null>(null);
+  // In real-Meta mode the list comes from the Business Portfolio over HTTP.
+  // Falls back to the seeded list when the env flag is off.
+  const [catalogs, setCatalogs] = useState<AvailableCatalog[]>(
+    isRealMeta() ? [] : AVAILABLE_CATALOGS,
+  );
 
+  // First open in real mode triggers a fetch so the author sees fresh data.
   useEffect(() => {
-    if (open) setSelected(currentCatalogId);
+    if (!open) return;
+    setSelected(currentCatalogId);
+    if (isRealMeta() && catalogs.length === 0) {
+      void handleRefresh();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, currentCatalogId]);
 
   const changed = selected !== currentCatalogId;
 
   /** Pulls the list of catalogs the app has catalog_management access to in
-   *  the connected Business Portfolio. In production: GET
-   *  /{business_id}/owned_product_catalogs. In this demo we stub a short delay
-   *  and show a success toast with the count. */
-  function handleRefresh() {
+   *  the connected Business Portfolio. In real mode hits
+   *  GET /{business_id}/owned_product_catalogs. In seed mode re-affirms the
+   *  local list with a short artificial delay. */
+  async function handleRefresh() {
     setRefreshing(true);
-    window.setTimeout(() => {
+    try {
+      if (isRealMeta()) {
+        const live = await fetchCatalogs();
+        setCatalogs(live);
+        setLastPulledAt(new Date());
+        toast.success(`Pulled ${live.length} catalog${live.length === 1 ? "" : "s"} from Meta Commerce Manager`);
+      } else {
+        await new Promise((r) => window.setTimeout(r, 700));
+        setLastPulledAt(new Date());
+        toast.success(`Pulled ${AVAILABLE_CATALOGS.length} catalogs from Meta Commerce Manager`);
+      }
+    } catch (e) {
+      toast.error("Could not pull catalogs from Meta", {
+        description: (e as Error).message,
+      });
+    } finally {
       setRefreshing(false);
-      setLastPulledAt(new Date());
-      toast.success(`Pulled ${AVAILABLE_CATALOGS.length} catalogs from Meta Commerce Manager`);
-    }, 900);
+    }
   }
 
   function handleConfirm() {
     if (!selected) return;
-    onPick(selected);
+    const picked = catalogs.find((c) => c.catalogId === selected);
+    if (!picked) return;
+    onPick(picked);
     onOpenChange(false);
   }
 
@@ -77,7 +104,7 @@ export function CatalogPickerDialog({
           </Button>
         </div>
 
-        {AVAILABLE_CATALOGS.length === 0 ? (
+        {catalogs.length === 0 ? (
           <div className="rounded-lg border border-dashed border-border bg-card/40 px-6 py-10 text-center">
             <div className="mx-auto mb-3 grid h-10 w-10 place-items-center rounded-xl bg-secondary text-muted-foreground">
               <ShoppingBag className="h-5 w-5" />
@@ -95,7 +122,7 @@ export function CatalogPickerDialog({
         ) : (
           <>
             <div className="max-h-[360px] space-y-2 overflow-y-auto pr-1">
-              {AVAILABLE_CATALOGS.map((c) => (
+              {catalogs.map((c) => (
                 <CatalogRow
                   key={c.catalogId}
                   catalog={c}
@@ -121,9 +148,9 @@ export function CatalogPickerDialog({
 
         <DialogFooter>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
-            {AVAILABLE_CATALOGS.length === 0 ? "Close" : "Cancel"}
+            {catalogs.length === 0 ? "Close" : "Cancel"}
           </Button>
-          {AVAILABLE_CATALOGS.length > 0 && (
+          {catalogs.length > 0 && (
             <Button onClick={handleConfirm} disabled={!selected || !changed}>
               {currentCatalogId ? "Change catalog" : "Link catalog"}
             </Button>
