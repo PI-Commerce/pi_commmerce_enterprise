@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
-  AlertTriangle, Bot as BotIcon, Copy, ExternalLink, Info, PhoneIncoming, PhoneOutgoing, Server, Trash2,
+  AlertTriangle, Bot as BotIcon, Copy, ExternalLink, Info, PhoneIncoming, PhoneOutgoing, Plug, Server, Trash2,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -15,12 +15,13 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
-  AFTER_HOURS_LABEL, NUMBER_TYPE_LABEL, REPUTATION_LABEL, UNAVAILABLE_LABEL, WEEKDAYS,
-  agentById, agentsCallingFrom, answerRate, healthIssues, makesOutgoing, pct, pickupRate, takesIncoming,
-  voiceAgentOptions,
+  AFTER_HOURS_LABEL, NUMBER_TYPE_LABEL, PI_SIP_IPS, REPUTATION_LABEL, SIP_AUTH_LABEL, SIP_TRANSPORT_LABEL,
+  UNAVAILABLE_LABEL, VOICE_PROVIDERS, WEEKDAYS,
+  agentById, agentsCallingFrom, answerRate, connectionLabel, formatInr, healthIssues, makesOutgoing, pct,
+  pickupRate, takesIncoming, voiceAgentOptions,
   type AfterHoursAction, type InboundRouting, type UnavailableAction, type VoiceNumber, type VoiceNumberUse,
 } from "@/lib/voice-numbers";
-import { releaseVoiceNumber, updateVoiceNumber } from "@/lib/voice-store";
+import { getProviderAccount, releaseVoiceNumber, updateVoiceNumber } from "@/lib/voice-store";
 import { HealthBadge, TONE_BADGE } from "@/components/integrations/VoiceNumbers";
 
 const PHONE_RE = /^\+\d[\d\s-]{7,17}$/;
@@ -56,7 +57,8 @@ function validate(d: VoiceNumber): string[] {
 /**
  * Settings for one number: its name and use, the agent that answers incoming
  * calls, open hours, the outside-hours and agent-unavailable rules, caller ID
- * health for outgoing calls, 7-day usage, and (for SIP numbers) trunk details.
+ * health for outgoing calls, 7-day usage, and where the number comes from
+ * (bought here, imported from a provider account, or a SIP trunk).
  * Edits are held in a draft until Save.
  */
 export function VoiceNumberSheet({ number, onClose }: { number: VoiceNumber | undefined; onClose: () => void }) {
@@ -81,10 +83,14 @@ export function VoiceNumberSheet({ number, onClose }: { number: VoiceNumber | un
     onClose();
   };
 
+  // A number bought here goes back to the carrier; anything else is only disconnected from Pi Commerce.
+  const bought = number?.connection.kind === "pi";
+  const releaseVerb = bought ? "Release" : "Disconnect";
+
   const release = () => {
     if (!number) return;
     releaseVoiceNumber(number.id);
-    toast.success(number.type === "sip" ? "SIP number disconnected" : "Number released", { description: number.e164 });
+    toast.success(bought ? "Number released" : "Number disconnected", { description: number.e164 });
     setConfirmRelease(false);
     onClose();
   };
@@ -120,7 +126,7 @@ export function VoiceNumberSheet({ number, onClose }: { number: VoiceNumber | un
                   {takesIncoming(d) && <IncomingBlock r={d.inbound} patchIn={patchIn} />}
                   {makesOutgoing(d) && <OutgoingBlock n={d} />}
                   <UsageBlock n={number!} />
-                  {d.type === "sip" && <SipBlock n={d} />}
+                  <ConnectionBlock n={d} />
                 </div>
               </div>
 
@@ -132,7 +138,7 @@ export function VoiceNumberSheet({ number, onClose }: { number: VoiceNumber | un
                   onClick={() => setConfirmRelease(true)}
                   className="h-8 gap-1.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
                 >
-                  <Trash2 className="h-3.5 w-3.5" /> {d.type === "sip" ? "Disconnect" : "Release number"}
+                  <Trash2 className="h-3.5 w-3.5" /> {bought ? "Release number" : "Disconnect"}
                 </Button>
                 <div className="flex items-center gap-2">
                   <Button variant="outline" size="sm" onClick={onClose} className="h-8 text-xs">Cancel</Button>
@@ -147,17 +153,17 @@ export function VoiceNumberSheet({ number, onClose }: { number: VoiceNumber | un
       <AlertDialog open={confirmRelease} onOpenChange={setConfirmRelease}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>{number?.type === "sip" ? "Disconnect" : "Release"} {number?.e164}?</AlertDialogTitle>
+            <AlertDialogTitle>{releaseVerb} {number?.e164}?</AlertDialogTitle>
             <AlertDialogDescription>
-              {number?.type === "sip"
-                ? "Calls on this number stop reaching your agents. The number stays with your SIP provider, and you can connect it again later."
-                : "The number goes back to the carrier and stops taking or making calls. You may not get the same number back."}
+              {bought
+                ? "The number goes back to the carrier and stops taking or making calls. Its monthly rental stops, and you may not get the same number back."
+                : `Calls on this number stop reaching your agents. The number stays with ${number ? connectionOwner(number) : "your provider"}, and you can add it again later.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep it</AlertDialogCancel>
             <AlertDialogAction onClick={release} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              {number?.type === "sip" ? "Disconnect" : "Release"}
+              {releaseVerb}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -175,7 +181,7 @@ function Header({ n, saved }: { n: VoiceNumber; saved: VoiceNumber }) {
     <div className="pr-8">
       <SheetTitle className="font-mono text-[20px] tabular-nums tracking-tight">{n.e164}</SheetTitle>
       <SheetDescription className="mt-1 text-[12.5px]">
-        {NUMBER_TYPE_LABEL[n.type]} · {n.city} · Added {n.addedOn}{n.test ? " · Test line" : ""}
+        {NUMBER_TYPE_LABEL[n.type]} · {n.city} · {connectionLabel(n.connection)} · Added {n.addedOn}{n.test ? " · Test line" : ""}
       </SheetDescription>
       {issues.length === 0 ? (
         <div className="mt-3"><HealthBadge tone="good" label="Healthy" /></div>
@@ -431,9 +437,50 @@ function UsageBlock({ n }: { n: VoiceNumber }) {
   );
 }
 
-/* --------------------------- SIP --------------------------- */
+/* --------------------------- Connection --------------------------- */
 
-function SipBlock({ n }: { n: VoiceNumber }) {
+/** Who the number stays with when it is disconnected from Pi Commerce. */
+function connectionOwner(n: VoiceNumber): string {
+  const c = n.connection;
+  if (c.kind === "provider") return `your ${VOICE_PROVIDERS[c.provider].name} account`;
+  if (c.kind === "sip") return c.carrier === "Other" ? "your carrier" : c.carrier;
+  return "Pi Commerce";
+}
+
+/** Where the number comes from: bought here, imported from a provider account, or a SIP trunk. */
+function ConnectionBlock({ n }: { n: VoiceNumber }) {
+  const c = n.connection;
+
+  if (c.kind === "pi") {
+    return (
+      <Block title="Connection" icon={Plug}>
+        <div className="grid grid-cols-2 gap-3">
+          <Readout label="Provided by" value="Pi Commerce" />
+          <Readout label="Monthly rental" value={`${formatInr(c.monthlyInr)} / month`} />
+        </div>
+        <p className="text-[11.5px] text-muted-foreground">
+          Billed on your Pi Commerce invoice, with calls charged per minute. Releasing the number stops the rental.
+        </p>
+      </Block>
+    );
+  }
+
+  if (c.kind === "provider") {
+    const info = VOICE_PROVIDERS[c.provider];
+    const account = getProviderAccount(c.accountId);
+    return (
+      <Block title="Connection" icon={Plug}>
+        <div className="grid grid-cols-2 gap-3">
+          <Readout label="Imported from" value={info.name} />
+          <Readout label="Account" value={account?.accountRef ?? "Disconnected"} mono />
+        </div>
+        <p className="text-[11.5px] text-muted-foreground">
+          {info.setup} {info.name} keeps billing the number and its call minutes.
+        </p>
+      </Block>
+    );
+  }
+
   const uri = inboundSipUri(n.e164);
   const copy = () => {
     void navigator.clipboard?.writeText(uri).then(
@@ -443,9 +490,16 @@ function SipBlock({ n }: { n: VoiceNumber }) {
   };
   return (
     <Block title="SIP trunk" icon={Server}>
-      <div className={cn("grid gap-3", makesOutgoing(n) ? "grid-cols-2" : "grid-cols-1")}>
-        <Readout label="Trunk" value={n.trunkName ?? "-"} />
-        {makesOutgoing(n) && <Readout label="Outgoing calls go to" value={n.terminationUri ?? "Not set"} mono />}
+      <div className="grid grid-cols-2 gap-3">
+        <Readout label="Carrier" value={c.carrier} />
+        <Readout label="Trunk" value={c.trunkName} />
+        <Readout label="Authentication" value={c.auth === "credentials" && c.username ? `${SIP_AUTH_LABEL[c.auth]} (${c.username})` : SIP_AUTH_LABEL[c.auth]} />
+        <Readout label="Transport" value={SIP_TRANSPORT_LABEL[c.transport]} />
+        {makesOutgoing(n) && (
+          <div className="col-span-2">
+            <Readout label="Outgoing calls go to" value={c.terminationUri ?? "Not set"} mono />
+          </div>
+        )}
       </div>
       <div>
         <p className="mb-1.5 text-[12px] font-medium">Send incoming calls to</p>
@@ -453,7 +507,10 @@ function SipBlock({ n }: { n: VoiceNumber }) {
           <code className="min-w-0 flex-1 truncate rounded-md border border-border bg-secondary/40 px-3 py-2 font-mono text-[12px]">{uri}</code>
           <Button variant="outline" size="sm" onClick={copy} className="h-9 gap-1.5 text-xs"><Copy className="h-3.5 w-3.5" /> Copy</Button>
         </div>
-        <p className="mt-1.5 text-[11.5px] text-muted-foreground">Point this number's incoming route on your SIP provider at this address.</p>
+        <p className="mt-1.5 text-[11.5px] text-muted-foreground">
+          Point this number's incoming route on your trunk at this address.
+          {c.auth === "ip" && <> Allow <span className="font-mono text-foreground">{PI_SIP_IPS.join(", ")}</span> on the trunk.</>}
+        </p>
       </div>
     </Block>
   );

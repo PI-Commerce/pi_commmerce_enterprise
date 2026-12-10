@@ -1,19 +1,27 @@
 import { useMemo } from "react";
+import { toast } from "sonner";
 import {
-  Bot as BotIcon, ChevronRight, Clock, Hash, PhoneIncoming, PhoneOutgoing, Timer, CheckCircle2, FlaskConical, Loader2,
+  Bot as BotIcon, ChevronRight, Clock, Hash, PhoneIncoming, PhoneOutgoing, Plus, Timer, CheckCircle2, FlaskConical, Loader2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Button } from "@/components/ui/button";
 import {
-  NUMBER_TYPE_LABEL, agentById, agentsCallingFrom, answerRate, formatHours, healthIssues, makesOutgoing, pct,
-  takesIncoming, type HealthTone, type VoiceNumber,
+  NUMBER_TYPE_LABEL, VOICE_PROVIDERS, agentById, agentsCallingFrom, answerRate, connectionLabel, formatHours,
+  healthIssues, makesOutgoing, pct, takesIncoming, type HealthTone, type VoiceNumber, type VoiceProviderId,
 } from "@/lib/voice-numbers";
+import { disconnectProviderAccount, useProviderAccounts } from "@/lib/voice-store";
 
 /**
  * Channels -> Voice -> Numbers. A 7-day summary strip, then one row per number
  * showing how it is used, the agent that answers incoming calls, open hours,
- * health and volume. Clicking a row opens the number's settings.
+ * health and volume. Clicking a row opens the number's settings. Below, the
+ * provider accounts (Exotel, Twilio, ...) that numbers are imported from.
  */
-export function VoiceNumbers({ numbers, onOpen }: { numbers: VoiceNumber[]; onOpen: (id: string) => void }) {
+export function VoiceNumbers({ numbers, onOpen, onConnectAccount }: {
+  numbers: VoiceNumber[];
+  onOpen: (id: string) => void;
+  onConnectAccount: () => void;
+}) {
   const totals = useMemo(() => {
     let inbound = 0, inHours = 0, answered = 0, outbound = 0, minutes = 0;
     for (const n of numbers) {
@@ -71,8 +79,65 @@ export function VoiceNumbers({ numbers, onOpen }: { numbers: VoiceNumber[]; onOp
             </div>
           )}
         </Section>
+
+        <ProviderAccounts numbers={numbers} onConnect={onConnectAccount} />
       </div>
     </div>
+  );
+}
+
+/** Connected provider accounts and how many numbers came from each. */
+function ProviderAccounts({ numbers, onConnect }: { numbers: VoiceNumber[]; onConnect: () => void }) {
+  const accounts = useProviderAccounts();
+  return (
+    <Section
+      title="Provider accounts"
+      desc="Accounts you import numbers from. Pi Commerce routes their calls; each provider keeps billing its own numbers."
+      action={
+        <Button variant="outline" size="sm" onClick={onConnect} className="h-7 gap-1 text-[11.5px]">
+          <Plus className="h-3 w-3" /> Connect account
+        </Button>
+      }
+    >
+      {accounts.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-border bg-card/40 px-6 py-6 text-center text-[12.5px] text-muted-foreground">
+          No provider accounts connected. Connect Exotel, Twilio, Plivo, Vonage or Telnyx to import numbers you already have.
+        </div>
+      ) : (
+        <div className="divide-y divide-border overflow-hidden rounded-xl border border-border bg-card">
+          {accounts.map((a) => {
+            const info = VOICE_PROVIDERS[a.provider];
+            const count = numbers.filter((n) => n.connection.kind === "provider" && n.connection.accountId === a.id).length;
+            return (
+              <div key={a.id} className="flex items-center gap-3 px-4 py-3">
+                <ProviderMark provider={a.provider} />
+                <div className="min-w-0 flex-1">
+                  <p className="text-[13px] font-medium">{info.name}</p>
+                  <p className="truncate font-mono text-[11.5px] text-muted-foreground">{a.accountRef}</p>
+                </div>
+                <div className="hidden text-right sm:block">
+                  <p className="text-[12.5px] tabular-nums">{count} {count === 1 ? "number" : "numbers"} imported</p>
+                  <p className="text-[11px] text-muted-foreground">Connected {a.connectedOn}</p>
+                </div>
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  disabled={count > 0}
+                  title={count > 0 ? "Disconnect this account's numbers first" : undefined}
+                  onClick={() => {
+                    disconnectProviderAccount(a.id);
+                    toast.success(`${info.name} account disconnected`, { description: a.accountRef });
+                  }}
+                  className="h-7 text-[11.5px] text-muted-foreground"
+                >
+                  Disconnect
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </Section>
   );
 }
 
@@ -100,8 +165,9 @@ function NumberRow({ n, onOpen }: { n: VoiceNumber; onOpen: () => void }) {
             </span>
           )}
         </div>
-        <p className="mt-0.5 text-[12px] text-muted-foreground">
-          {n.label} · {NUMBER_TYPE_LABEL[n.type]} · {n.city}
+        <p className="mt-0.5 text-[12px] text-foreground/80">{n.label}</p>
+        <p className="text-[11.5px] text-muted-foreground">
+          {NUMBER_TYPE_LABEL[n.type]} · {n.city} · {connectionLabel(n.connection)}
         </p>
       </td>
       <td className="px-4 py-3">
@@ -190,6 +256,21 @@ export function HealthBadge({ tone, label }: { tone: HealthTone; label: string }
   );
 }
 
+/** Monogram tile for a telephony provider. */
+export function ProviderMark({ provider, small }: { provider: VoiceProviderId; small?: boolean }) {
+  return (
+    <span
+      className={cn(
+        "grid shrink-0 place-items-center rounded-lg border border-border bg-background font-semibold text-foreground",
+        small ? "h-7 w-7 text-[11px]" : "h-8 w-8 text-[12px]",
+      )}
+      aria-hidden
+    >
+      {VOICE_PROVIDERS[provider].name.slice(0, 2)}
+    </span>
+  );
+}
+
 export function UsePills({ n }: { n: Pick<VoiceNumber, "use"> }) {
   return (
     <div className="flex flex-wrap gap-1">
@@ -207,12 +288,17 @@ export function UsePills({ n }: { n: Pick<VoiceNumber, "use"> }) {
   );
 }
 
-export function Section({ title, desc, children }: { title: string; desc?: string; children: React.ReactNode }) {
+export function Section({ title, desc, action, children }: {
+  title: string; desc?: string; action?: React.ReactNode; children: React.ReactNode;
+}) {
   return (
     <section>
-      <div className="mb-3 min-w-0">
-        <h2 className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</h2>
-        {desc && <p className="mt-0.5 text-[12px] text-muted-foreground/80">{desc}</p>}
+      <div className="mb-3 flex items-end justify-between gap-4">
+        <div className="min-w-0">
+          <h2 className="text-[13px] font-semibold uppercase tracking-wide text-muted-foreground">{title}</h2>
+          {desc && <p className="mt-0.5 text-[12px] text-muted-foreground/80">{desc}</p>}
+        </div>
+        {action && <div className="shrink-0">{action}</div>}
       </div>
       {children}
     </section>

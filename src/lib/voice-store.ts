@@ -1,5 +1,6 @@
 /**
- * Shared Voice channel state: the workspace's phone numbers and their routing.
+ * Shared Voice channel state: the workspace's phone numbers and their routing,
+ * plus the provider accounts (Exotel, Twilio, ...) numbers are imported from.
  *
  * Same pattern as {@link file://./sms-store.ts} (module-level store +
  * `useSyncExternalStore`), so Channels -> Voice and the voice agent builder's
@@ -10,11 +11,12 @@
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
-  SEED_VOICE_NUMBERS, SEED_VOICE_CALLS, makesOutgoing,
-  type VoiceNumber, type VoiceCallRow,
+  SEED_PROVIDER_ACCOUNTS, SEED_VOICE_NUMBERS, SEED_VOICE_CALLS, makesOutgoing,
+  type ProviderAccount, type VoiceNumber, type VoiceCallRow,
 } from "@/lib/voice-numbers";
 
 let numbers: VoiceNumber[] = SEED_VOICE_NUMBERS;
+let accounts: ProviderAccount[] = SEED_PROVIDER_ACCOUNTS;
 
 const listeners = new Set<() => void>();
 
@@ -68,6 +70,29 @@ export function addVoiceNumber(n: VoiceNumber) {
 /** Give a number back (or disconnect a SIP number). */
 export function releaseVoiceNumber(id: string) {
   numbers = numbers.filter((n) => n.id !== id);
+  emit();
+}
+
+/* ------------------------- Provider accounts ------------------------- */
+
+/** Reactive list of connected provider accounts (Exotel, Twilio, ...). */
+export function useProviderAccounts(): ProviderAccount[] {
+  return useSyncExternalStore(subscribe, () => accounts, () => SEED_PROVIDER_ACCOUNTS);
+}
+
+export function getProviderAccount(id?: string): ProviderAccount | undefined {
+  return id ? accounts.find((a) => a.id === id) : undefined;
+}
+
+export function connectProviderAccount(a: ProviderAccount) {
+  accounts = [...accounts, a];
+  emit();
+}
+
+/** Only possible once no number in the workspace was imported through it. */
+export function disconnectProviderAccount(id: string) {
+  if (numbers.some((n) => n.connection.kind === "provider" && n.connection.accountId === id)) return;
+  accounts = accounts.filter((a) => a.id !== id);
   emit();
 }
 

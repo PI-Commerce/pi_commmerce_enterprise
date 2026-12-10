@@ -6,7 +6,7 @@ import { PageTabs } from "@/components/app/Tabs";
 import { Button } from "@/components/ui/button";
 import { VoiceNumbers } from "@/components/integrations/VoiceNumbers";
 import { VoiceNumberSheet } from "@/components/integrations/VoiceNumberSheet";
-import { VoiceAddNumberDialog } from "@/components/integrations/VoiceAddNumberDialog";
+import { VoiceAddNumberDialog, type AddNumberStart } from "@/components/integrations/VoiceAddNumberDialog";
 import { VoiceCallLog } from "@/components/integrations/VoiceCallLog";
 import { useVoiceNumbers } from "@/lib/voice-store";
 
@@ -28,6 +28,8 @@ function VoiceManage() {
   const [tab, setTab] = useState<Tab>("numbers");
   const [openId, setOpenId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
+  const [addStart, setAddStart] = useState<AddNumberStart>("method");
+  const openAdd = (start: AddNumberStart) => { setAddStart(start); setAddOpen(true); };
 
   const opened = openId ? numbers.find((n) => n.id === openId) : undefined;
 
@@ -43,7 +45,7 @@ function VoiceManage() {
                 Your phone numbers, how each one is used, and the AI agent that answers incoming calls.
               </p>
             </div>
-            <Button size="sm" onClick={() => setAddOpen(true)} className="h-8 shrink-0 gap-1.5 text-xs">
+            <Button size="sm" onClick={() => openAdd("method")} className="h-8 shrink-0 gap-1.5 text-xs">
               <Plus className="h-3.5 w-3.5" /> Add number
             </Button>
           </div>
@@ -63,7 +65,7 @@ function VoiceManage() {
         {/* Body */}
         <div className="min-h-0 flex-1">
           {tab === "numbers" ? (
-            <VoiceNumbers numbers={numbers} onOpen={setOpenId} />
+            <VoiceNumbers numbers={numbers} onOpen={setOpenId} onConnectAccount={() => openAdd("provider")} />
           ) : (
             <VoiceCallLog numbers={numbers} />
           )}
@@ -71,7 +73,12 @@ function VoiceManage() {
       </div>
 
       <VoiceNumberSheet number={opened} onClose={() => setOpenId(null)} />
-      <VoiceAddNumberDialog open={addOpen} onOpenChange={setAddOpen} onAdded={(id) => { setTab("numbers"); setOpenId(id); }} />
+      <VoiceAddNumberDialog
+        open={addOpen}
+        start={addStart}
+        onOpenChange={setAddOpen}
+        onAdded={(id) => { setTab("numbers"); setOpenId(id); }}
+      />
     </AppShell>
   );
 }

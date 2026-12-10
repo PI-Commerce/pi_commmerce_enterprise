@@ -14,8 +14,12 @@
  */
 import { AGENT_RECORDS, type AgentRecord } from "@/lib/agent-data";
 
-export type VoiceNumberType = "local" | "toll_free" | "sip";
+export type VoiceNumberType = "local" | "toll_free";
 export type VoiceNumberUse = "inbound" | "outbound" | "both";
+/** Telephony providers whose numbers can be imported with an account connection. */
+export type VoiceProviderId = "exotel" | "twilio" | "plivo" | "vonage" | "telnyx";
+export type SipAuth = "ip" | "credentials";
+export type SipTransport = "udp" | "tcp" | "tls";
 export type VoiceNumberStatus = "active" | "activating";
 export type Weekday = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 export type AfterHoursAction = "voicemail" | "message" | "forward";
@@ -73,6 +77,28 @@ export type VoiceNumberStats = {
   daily: number[];
 };
 
+/**
+ * Where a number comes from, and so who bills it and how calls reach us:
+ *  - pi: bought in Pi Commerce, billed on the Pi Commerce invoice.
+ *  - provider: imported from a connected Twilio / Exotel / ... account; that
+ *    provider keeps billing it and we set up its call routing through their API.
+ *  - sip: any carrier or PBX connected over a SIP trunk.
+ */
+export type NumberConnection =
+  | { kind: "pi"; monthlyInr: number }
+  | { kind: "provider"; provider: VoiceProviderId; accountId: string }
+  | {
+      kind: "sip";
+      carrier: string;
+      trunkName: string;
+      transport: SipTransport;
+      auth: SipAuth;
+      /** SIP username, when `auth` is "credentials". */
+      username?: string;
+      /** The carrier's SIP URI that outgoing calls are sent to. */
+      terminationUri?: string;
+    };
+
 export type VoiceNumber = {
   id: string;
   /** Display form, e.g. "+91 22 6140 2200". */
@@ -84,10 +110,7 @@ export type VoiceNumber = {
   use: VoiceNumberUse;
   /** A test line, for trying agents before going live. */
   test?: boolean;
-  /** SIP trunk name, for bring-your-own numbers. */
-  trunkName?: string;
-  /** Your provider's SIP URI that outgoing calls are sent to (bring-your-own only). */
-  terminationUri?: string;
+  connection: NumberConnection;
   addedOn: string;
   inbound: InboundRouting;
   /** How carriers and caller ID apps rate this number. Matters for outgoing calls. */
@@ -98,8 +121,149 @@ export type VoiceNumber = {
 export const NUMBER_TYPE_LABEL: Record<VoiceNumberType, string> = {
   local: "Local",
   toll_free: "Toll-free",
-  sip: "SIP trunk",
 };
+
+/* ----------------------------------------------------------------- */
+/* Providers                                                          */
+/* ----------------------------------------------------------------- */
+
+export type ProviderField = {
+  key: string;
+  label: string;
+  placeholder?: string;
+  secret?: boolean;
+  /** Renders a select instead of a text box. */
+  options?: string[];
+};
+
+export type VoiceProviderInfo = {
+  name: string;
+  blurb: string;
+  /** Credentials asked for when connecting an account. */
+  fields: ProviderField[];
+  /** What we change in the provider account when a number is imported. */
+  setup: string;
+};
+
+export const VOICE_PROVIDERS: Record<VoiceProviderId, VoiceProviderInfo> = {
+  exotel: {
+    name: "Exotel",
+    blurb: "ExoPhones across India",
+    fields: [
+      { key: "sid", label: "Account SID", placeholder: "e.g. acmecorp1" },
+      { key: "key", label: "API key", placeholder: "From Exotel > Settings > API" },
+      { key: "token", label: "API token", placeholder: "Your Exotel API token", secret: true },
+      { key: "cluster", label: "Cluster", options: ["Mumbai (api.in.exotel.com)", "Singapore (api.exotel.com)"] },
+    ],
+    setup: "We add a Pi Commerce call flow in your Exotel account and attach the number to it.",
+  },
+  twilio: {
+    name: "Twilio",
+    blurb: "Numbers in 100+ countries",
+    fields: [
+      { key: "sid", label: "Account SID", placeholder: "AC followed by 32 characters" },
+      { key: "token", label: "Auth token", placeholder: "Your Twilio auth token", secret: true },
+    ],
+    setup: "We point the number's incoming calls at Pi Commerce in your Twilio account. Nothing else on the number changes.",
+  },
+  plivo: {
+    name: "Plivo",
+    blurb: "Indian and global numbers",
+    fields: [
+      { key: "sid", label: "Auth ID", placeholder: "From the Plivo console overview" },
+      { key: "token", label: "Auth token", placeholder: "Your Plivo auth token", secret: true },
+    ],
+    setup: "We create a Pi Commerce application in your Plivo account and link the number to it.",
+  },
+  vonage: {
+    name: "Vonage",
+    blurb: "Global numbers",
+    fields: [
+      { key: "sid", label: "API key", placeholder: "From the Vonage dashboard" },
+      { key: "token", label: "API secret", placeholder: "Your Vonage API secret", secret: true },
+    ],
+    setup: "We link the number to a Pi Commerce voice application in your Vonage account.",
+  },
+  telnyx: {
+    name: "Telnyx",
+    blurb: "Global numbers on its own network",
+    fields: [
+      { key: "sid", label: "API key", placeholder: "KEY followed by your key", secret: true },
+    ],
+    setup: "We attach the number to a Pi Commerce connection in your Telnyx account.",
+  },
+};
+
+export const PROVIDER_IDS: VoiceProviderId[] = ["exotel", "twilio", "plivo", "vonage", "telnyx"];
+
+/** A connected provider account that numbers can be imported from. */
+export type ProviderAccount = {
+  id: string;
+  provider: VoiceProviderId;
+  /** Masked account reference, e.g. "acmecorp1 · Mumbai" or "AC…41f2". */
+  accountRef: string;
+  connectedOn: string;
+};
+
+export const SEED_PROVIDER_ACCOUNTS: ProviderAccount[] = [
+  { id: "pa_exotel", provider: "exotel", accountRef: "acmecorp1 · Mumbai", connectedOn: "12 Mar 2026" },
+  { id: "pa_twilio", provider: "twilio", accountRef: "AC…41f2", connectedOn: "18 Jun 2026" },
+];
+
+/** A number sitting in a provider account, as listed when importing. */
+export type ProviderNumber = { e164: string; type: VoiceNumberType; city: string };
+
+/** Numbers each provider account returns when we list them. */
+export const PROVIDER_INVENTORY: Record<VoiceProviderId, ProviderNumber[]> = {
+  exotel: [
+    { e164: "+91 1800 266 4411", type: "toll_free", city: "India (national)" },
+    { e164: "+91 80 6948 1120", type: "local", city: "Bengaluru" },
+    { e164: "+91 22 4893 7720", type: "local", city: "Mumbai" },
+    { e164: "+91 1800 572 9031", type: "toll_free", city: "India (national)" },
+  ],
+  twilio: [
+    { e164: "+1 415 555 0132", type: "local", city: "San Francisco" },
+    { e164: "+1 628 555 0190", type: "local", city: "San Francisco" },
+    { e164: "+1 888 555 0117", type: "toll_free", city: "United States (national)" },
+    { e164: "+44 20 3868 4410", type: "local", city: "London" },
+  ],
+  plivo: [
+    { e164: "+91 80 4568 1190", type: "local", city: "Bengaluru" },
+    { e164: "+91 11 4733 2810", type: "local", city: "Delhi" },
+    { e164: "+1 650 555 0145", type: "local", city: "Palo Alto" },
+  ],
+  vonage: [
+    { e164: "+44 20 3318 7710", type: "local", city: "London" },
+    { e164: "+1 212 555 0176", type: "local", city: "New York" },
+  ],
+  telnyx: [
+    { e164: "+1 312 555 0164", type: "local", city: "Chicago" },
+    { e164: "+44 161 555 0122", type: "local", city: "Manchester" },
+  ],
+};
+
+/** Carriers commonly connected over SIP; "Other" covers any PBX or carrier. */
+export const SIP_CARRIERS = [
+  "Tata Tele Business Services", "Airtel", "Jio", "Vodafone Idea", "Ozonetel", "Knowlarity", "Other",
+];
+
+export const SIP_TRANSPORT_LABEL: Record<SipTransport, string> = { udp: "UDP", tcp: "TCP", tls: "TLS" };
+export const SIP_AUTH_LABEL: Record<SipAuth, string> = { ip: "IP allowlist", credentials: "Username and password" };
+
+/** Pi Commerce signalling addresses a carrier allowlists for IP-authenticated trunks. */
+export const PI_SIP_IPS = ["203.0.113.10", "203.0.113.11"];
+
+/** Short "where it comes from" label: "Pi Commerce", "Exotel", "SIP · Airtel". */
+export function connectionLabel(c: NumberConnection): string {
+  if (c.kind === "pi") return "Pi Commerce";
+  if (c.kind === "provider") return VOICE_PROVIDERS[c.provider].name;
+  return `SIP · ${c.carrier}`;
+}
+
+/** Digits only, for comparing numbers typed in different formats. */
+export const phoneDigits = (s: string) => s.replace(/[^\d]/g, "");
+
+export const formatInr = (v: number) => `₹${v.toLocaleString("en-IN")}`;
 
 export const USE_LABEL: Record<VoiceNumberUse, string> = {
   inbound: "Incoming",
@@ -165,6 +329,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     city: "India (national)",
     status: "active",
     use: "inbound",
+    connection: { kind: "provider", provider: "exotel", accountId: "pa_exotel" },
     addedOn: "12 Mar 2026",
     inbound: {
       agentId: "a_support_voice",
@@ -190,6 +355,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     city: "Mumbai",
     status: "active",
     use: "both",
+    connection: { kind: "pi", monthlyInr: 750 },
     addedOn: "04 Feb 2026",
     inbound: {
       ...defaultInboundRouting("a_voice_react"),
@@ -203,12 +369,18 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     id: "pn_sip_pune",
     e164: "+91 20 7117 4400",
     label: "Pune contact centre",
-    type: "sip",
+    type: "local",
     city: "Pune",
     status: "active",
     use: "inbound",
-    trunkName: "ACME contact centre trunk",
-    terminationUri: "sip:trunk.acmecorp.internal:5060",
+    connection: {
+      kind: "sip",
+      carrier: "Tata Tele Business Services",
+      trunkName: "ACME contact centre trunk",
+      transport: "tls",
+      auth: "ip",
+      terminationUri: "sip:trunk.acmecorp.internal:5061",
+    },
     addedOn: "21 Aug 2026",
     inbound: {
       agentId: "a_support_voice",
@@ -234,6 +406,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     city: "Delhi",
     status: "active",
     use: "both",
+    connection: { kind: "pi", monthlyInr: 750 },
     addedOn: "04 Feb 2026",
     inbound: {
       ...defaultInboundRouting("a_winback"),
@@ -251,6 +424,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     status: "active",
     use: "both",
     test: true,
+    connection: { kind: "pi", monthlyInr: 750 },
     addedOn: "10 Jan 2026",
     inbound: {
       ...defaultInboundRouting("a_support_voice"),
@@ -268,6 +442,7 @@ export const SEED_VOICE_NUMBERS: VoiceNumber[] = [
     city: "San Francisco",
     status: "active",
     use: "outbound",
+    connection: { kind: "provider", provider: "twilio", accountId: "pa_twilio" },
     addedOn: "18 Jun 2026",
     inbound: defaultInboundRouting(),
     reputation: "good",
