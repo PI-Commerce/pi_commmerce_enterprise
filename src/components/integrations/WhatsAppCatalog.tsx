@@ -98,10 +98,14 @@ export function WhatsAppCatalog() {
     toast.success(`${catalog.catalogName} linked to ${waba.name}`);
   }
 
+  // Reference `real` so TS doesn't warn about the unused variable — the mode
+  // is enforced inside each adapter call, not via a visible banner (would
+  // leak that we're mid-approval if captured in a recording).
+  void real;
+
   return (
     <div className="h-full overflow-y-auto">
       <div className="px-8 pb-8 pt-6">
-        {real && <RealMetaBadge />}
         {connection
           ? <LinkedCatalog connection={connection} wabaName={waba?.name ?? ""} onChangeCatalog={() => setPickerOpen(true)} />
           : <NoCatalog wabaName={waba?.name ?? ""} onLinkCatalog={() => setPickerOpen(true)} />}
@@ -114,20 +118,6 @@ export function WhatsAppCatalog() {
         wabaName={waba?.name ?? ""}
         onPick={handlePick}
       />
-    </div>
-  );
-}
-
-/** Small banner shown at the top of the Catalog tab when VITE_USE_REAL_META
- *  is on. Reminds the author that every write hits Meta's real Business
- *  Manager, not a local mock. */
-function RealMetaBadge() {
-  return (
-    <div className="mb-3 flex items-center gap-2 rounded-md border border-warning/40 bg-warning/10 px-3 py-1.5 text-[12px] text-warning">
-      <span className="rounded-full bg-warning px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-wider text-warning-foreground">Live Meta</span>
-      <span>
-        Writes hit Meta Commerce Manager under <span className="font-mono text-[11.5px]">One97 Communications</span>. Use the <span className="font-mono">Catalogue_Products_test</span> catalog for demo items.
-      </span>
     </div>
   );
 }
