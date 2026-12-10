@@ -22,7 +22,7 @@ export const FreeformNodePreviewContext = createContext<
   ((data: WorkflowNodeData) => void) | null
 >(null);
 
-const ICONS: Record<NodeKind, LucideIcon> = {
+export const NODE_ICONS: Record<NodeKind, LucideIcon> = {
   start: Play,
   end: Square,
   audience: Users,
@@ -51,7 +51,7 @@ const GROUP_TONE: Record<string, string> = {
 };
 
 export function WorkflowNode({ data, selected }: NodeProps<WorkflowNodeData>) {
-  const Icon = ICONS[data.kind] ?? Sparkles;
+  const Icon = NODE_ICONS[data.kind] ?? Sparkles;
   const group = NODE_GROUPS[data.kind];
   const tone = GROUP_TONE[group];
   const invalid = data.valid === false;
@@ -113,6 +113,9 @@ export function WorkflowNode({ data, selected }: NodeProps<WorkflowNodeData>) {
                 ? "border-destructive/60"
                 : "border-border",
         running && "animate-pulse-glow",
+        // Ask Pi is talking about this node: an AI-tinted ring so the merchant
+        // can see which step the copilot means.
+        data.piFocus && "ring-[3px] ring-ai/45 ring-offset-2 ring-offset-background",
       )}
     >
       {abTest && (

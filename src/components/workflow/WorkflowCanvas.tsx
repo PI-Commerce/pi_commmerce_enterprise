@@ -78,6 +78,23 @@ const DEFAULT_NODE_DATA: Record<NodeKind, Partial<WorkflowNodeData>> = {
 
 let nodeCounter = 100;
 
+/**
+ * Imperative handle the builder hands to Ask Pi so the copilot can read the
+ * live graph and apply the changes the merchant approves. Every write goes
+ * through the same node-data path as the config panel.
+ */
+export type CanvasApi = {
+  getNodes: () => Node<WorkflowNodeData>[];
+  getEdges: () => Edge[];
+  /** Merge a patch into a node's data (config is replaced, not deep-merged). */
+  patchNode: (id: string, patch: Partial<WorkflowNodeData>) => void;
+  /** Ring a node and pan to it (null clears the ring). */
+  focusNode: (id: string | null) => void;
+  /** Select a node so its config panel opens. */
+  openNode: (id: string) => void;
+  addEdges: (edges: Edge[]) => void;
+};
+
 // The AI Chat node hands over a *live* WhatsApp conversation, so its upstream edge must
 // come from a WhatsApp output where the customer just messaged back — either the
 // free-text reply (`reply_received`) OR a button tap (`btn_*`). Both keep the 24h window
@@ -117,6 +134,10 @@ export function WorkflowCanvas({
   onDirty,
   isNew = false,
   previewOnly = false,
+  apiRef,
+  onGraphChange,
+  onSelectionChange,
+  cornerReserved = false,
 }: {
   status: CampaignStatus;
   campaignId?: string;
@@ -126,6 +147,14 @@ export function WorkflowCanvas({
   /** Read-only snapshot mode (e.g. Version History): no palette, no editing, no run
    *  pulse — but nodes are still clickable and show their config read-only. */
   previewOnly?: boolean;
+  /** Filled with the {@link CanvasApi} once the canvas mounts (Ask Pi bridge). */
+  apiRef?: React.MutableRefObject<CanvasApi | null>;
+  /** Called whenever nodes or edges change, with the live graph. */
+  onGraphChange?: (nodes: Node<WorkflowNodeData>[], edges: Edge[]) => void;
+  /** Called when the selected node changes (null when cleared). */
+  onSelectionChange?: (id: string | null) => void;
+  /** Keep the bottom-right corner free (the Ask Pi launcher sits there). */
+  cornerReserved?: boolean;
 }) {
   // Graph source resolution (priority order):
   //  1. User campaigns (e.g. workflows added from Templates → Explore) carry an
@@ -425,6 +454,57 @@ export function WorkflowCanvas({
     [setNodes, onDirty],
   );
 
+  // ---- Ask Pi bridge -------------------------------------------------------
+  // Report the live graph upward, and expose an imperative API so the copilot
+  // can apply approved changes. A patch to the node whose config panel is open
+  // closes the panel first: the panel keeps local form state and would
+  // otherwise show (and re-publish) the stale config.
+  useEffect(() => { onGraphChange?.(nodes, edges); }, [nodes, edges, onGraphChange]);
+  useEffect(() => { onSelectionChange?.(selected?.id ?? null); }, [selected?.id, onSelectionChange]);
+
+  useEffect(() => {
+    if (!apiRef) return;
+    apiRef.current = {
+      getNodes: () => nodesRef.current,
+      getEdges: () => edgesRef.current,
+      patchNode: (id, patch) => {
+        setSelected((s) => (s && s.id === id ? null : s));
+        setNodes((nds) => nds.map((n) => (n.id === id ? { ...n, data: { ...n.data, ...patch } } : n)));
+        // New outputs (a different template's buttons) can drop handles: prune
+        // edges that leave from a handle the node no longer has.
+        if (patch.outputs) {
+          const ids = new Set(patch.outputs.map((o) => o.id));
+          setEdges((eds) => eds.filter((e) => e.source !== id || !e.sourceHandle || ids.has(e.sourceHandle)));
+        }
+        onDirty?.();
+      },
+      focusNode: (id) => {
+        setNodes((nds) => nds.map((n) => {
+          const want = n.id === id;
+          if (!!n.data.piFocus === want) return n;
+          return { ...n, data: { ...n.data, piFocus: want || undefined } };
+        }));
+        if (!id) return;
+        const n = nodesRef.current.find((x) => x.id === id);
+        const rf = rfRef.current;
+        if (n && rf) {
+          const w = (n.width ?? 240) / 2;
+          const h = (n.height ?? 80) / 2;
+          rf.setCenter(n.position.x + w, n.position.y + h, { zoom: Math.max(rf.getZoom(), 0.85), duration: 450 });
+        }
+      },
+      openNode: (id) => {
+        const n = nodesRef.current.find((x) => x.id === id);
+        if (n) setSelected({ id: n.id, data: n.data });
+      },
+      addEdges: (add) => {
+        setEdges((eds) => [...eds, ...add.map((e) => ({ type: "routed" as const, ...e }))]);
+        onDirty?.();
+      },
+    };
+    return () => { apiRef.current = null; };
+  }, [apiRef, setNodes, setEdges, onDirty]);
+
   const deleteNode = useCallback(
     (id: string) => {
       const target = nodes.find((n) => n.id === id);
@@ -574,6 +654,7 @@ export function WorkflowCanvas({
         </Controls>
         <MiniMap
           position="bottom-right"
+          style={cornerReserved ? { marginRight: 76 } : undefined}
           pannable
           zoomable
           maskColor="color-mix(in oklch, var(--background) 70%, transparent)"

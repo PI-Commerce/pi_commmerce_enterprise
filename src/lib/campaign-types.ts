@@ -341,6 +341,8 @@ export type WorkflowNodeData = {
    * reference them survive being clicked into.
    */
   preset?: boolean;
+  /** Ask Pi is currently focused on this node (draws an AI-tinted ring). Never persisted. */
+  piFocus?: boolean;
 };
 
 

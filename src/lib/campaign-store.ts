@@ -100,11 +100,28 @@ const NEEDS_CONFIG_ERROR: Partial<Record<NodeKind, string>> = {
  * config, so the proven shape stays intact and the publish gate holds.
  */
 function toEditableNodes(nodes: Node<WorkflowNodeData>[]): Node<WorkflowNodeData>[] {
+  const hasWhatsApp = nodes.some((n) => n.data.kind === "whatsapp" || n.data.kind === "whatsappFreeform");
   return nodes.map((n) => {
     const cloned = structuredClone(n) as Node<WorkflowNodeData>;
     const data: WorkflowNodeData = { ...cloned.data, runState: "idle" };
     delete data.preset;
     delete data.metrics;
+
+    // The Audience node keeps its schema (the journey's data contract) but
+    // drops the source account's sender and file: those are tenant-bound.
+    if (data.kind === "audience" && data.config) {
+      const cfg = { ...data.config };
+      delete cfg.audienceBmId;
+      delete cfg.audienceWabaId;
+      delete cfg.fileName;
+      delete cfg.rowCount;
+      delete cfg.csvPreview;
+      data.config = cfg;
+      if (hasWhatsApp) {
+        data.valid = false;
+        data.error = "Add BM and WABA in Sender: this workflow has a WhatsApp node";
+      }
+    }
 
     if (CONTENT_KINDS.has(data.kind)) {
       data.config = {};

@@ -73,6 +73,32 @@ export type ExploreItem = {
   workflowExampleId?: string;
 };
 
+/**
+ * Who each Explore workflow is for, one line each. The graph says what a
+ * workflow does; this says which merchant and which customers it fits. Read by
+ * the Explore description panel and by Ask Pi's journey brief.
+ */
+export const WORKFLOW_WHO_FOR: Record<string, string> = {
+  wf_lead_qual: "Lenders and NBFCs with inbound loan leads (web forms, ads, partner referrals) that need qualifying before a sales call.",
+  wf_collections: "Lenders recovering overdue EMIs from borrowers 1 to 90 days past due.",
+  wf_insurance_renewal: "Insurers nudging policyholders whose policy expires in the next 30 days.",
+  wf_activation: "Retail and D2C brands onboarding shoppers who signed up but haven't bought yet.",
+  wf_cart_abandon: "D2C and e-commerce stores recovering carts left in the last 24 hours.",
+  wf_back_in_stock: "E-commerce stores with a waitlist of shoppers for sold-out items.",
+  wf_support_handoff: "Support teams that want AI to resolve common WhatsApp queries and hand the rest to agents.",
+  wf_seasonal_sale: "Retail brands running a festive or seasonal sale to a segmented customer base.",
+  wf_rcs_festive: "Retail brands reaching RCS-capable Android users with rich festive offers, with WhatsApp and SMS fallback.",
+  wf_winback: "Retail brands re-engaging customers who haven't ordered in 60 days or more.",
+  wf_voice_winback: "Brands with high-value lapsed customers worth a personal call before a WhatsApp follow-up.",
+  wf_reward_expiry: "Loyalty programmes reminding members about points that expire soon.",
+};
+
+/** The Explore workflow item an example graph was published as, if any. */
+export function exploreWorkflowFor(exampleId?: string): ExploreItem | undefined {
+  if (!exampleId) return undefined;
+  return EXPLORE_ITEMS.find((i) => i.type === "workflow" && i.workflowExampleId === exampleId);
+}
+
 /* ----------------------------- Template samples ---------------------------- */
 /* Authored WhatsApp / RCS templates with placeholder variables. Each is projected
  * into a StudioTemplate so Explore can reuse the exact same preview + editor the

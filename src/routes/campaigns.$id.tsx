@@ -1,9 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import type { Edge, Node } from "reactflow";
 import { createFileRoute, useNavigate, useBlocker } from "@tanstack/react-router";
 import { toast } from "sonner";
-import { WorkflowCanvas } from "@/components/workflow/WorkflowCanvas";
+import { WorkflowCanvas, type CanvasApi } from "@/components/workflow/WorkflowCanvas";
+import { AskPiPanel, AskPiLauncher } from "@/components/askpi/AskPiPanel";
 import { BuilderTopBar } from "@/components/workflow/BuilderTopBar";
-import type { CampaignStatus } from "@/lib/campaign-types";
+import type { CampaignStatus, WorkflowNodeData } from "@/lib/campaign-types";
 import { EXAMPLE_CAMPAIGNS } from "@/lib/campaign-examples";
 import { getUserCampaign } from "@/lib/campaign-store";
 import { VERSION_HISTORY, makeVersion, type CampaignVersion } from "@/lib/campaign-versions";
@@ -17,6 +19,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+
+// The canvas reports every graph change up to Ask Pi; memo keeps those
+// reports from re-rendering the canvas itself.
+const Canvas = memo(WorkflowCanvas);
+
+const ASK_PI_MODE_KEY = "askpi_mode";
+function loadAskPiMode(): "docked" | "floating" {
+  try { return window.localStorage.getItem(ASK_PI_MODE_KEY) === "floating" ? "floating" : "docked"; }
+  catch { return "docked"; }
+}
 
 export const Route = createFileRoute("/campaigns/$id")({
   component: CampaignBuilder,
@@ -54,6 +66,21 @@ function CampaignBuilder() {
     isNew ? "draft" : example?.status ?? userCampaign?.status ?? "draft",
   );
   const [dirty, setDirty] = useState(false);
+  // Ask Pi, the journey copilot. A journey copied from Templates → Explore
+  // opens with Ask Pi docked on the right and its brief as the first message.
+  const [askPiOpen, setAskPiOpen] = useState(!!userCampaign?.sourceId);
+  const [askPiMode, setAskPiMode] = useState<"docked" | "floating">(() => (userCampaign?.sourceId ? "docked" : loadAskPiMode()));
+  const canvasApi = useRef<CanvasApi | null>(null);
+  const [graph, setGraph] = useState<{ nodes: Node<WorkflowNodeData>[]; edges: Edge[] }>({ nodes: [], edges: [] });
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
+  const handleGraph = useCallback((nodes: Node<WorkflowNodeData>[], edges: Edge[]) => setGraph({ nodes, edges }), []);
+  const toggleAskPiMode = useCallback(() => {
+    setAskPiMode((m) => {
+      const next = m === "docked" ? "floating" : "docked";
+      try { window.localStorage.setItem(ASK_PI_MODE_KEY, next); } catch { /* per-viewer convenience only */ }
+      return next;
+    });
+  }, []);
   const [validCount, setValidCount] = useState(0);
   const [total, setTotal] = useState(0);
   // Version Management (WS7 / PRD §D3). Example campaigns ship with a seeded
@@ -194,15 +221,39 @@ function CampaignBuilder() {
         description={isNew ? seedDescription : undefined}
         versions={versions}
         hasLiveRun={hasLiveRun}
+        askPiOpen={askPiOpen}
+        onToggleAskPi={example ? undefined : () => setAskPiOpen((o) => !o)}
       />
-      <div className="relative flex-1">
-        <WorkflowCanvas
-          status={status}
-          campaignId={id}
-          onValidityChange={handleValidity}
-          onDirty={handleDirty}
-          isNew={isNew}
-        />
+      <div className="relative flex min-h-0 flex-1">
+        <div className="relative min-w-0 flex-1">
+          <Canvas
+            status={status}
+            campaignId={id}
+            onValidityChange={handleValidity}
+            onDirty={handleDirty}
+            isNew={isNew}
+            apiRef={canvasApi}
+            onGraphChange={handleGraph}
+            onSelectionChange={setSelectedNodeId}
+            cornerReserved={!example && !askPiOpen}
+          />
+          {!example && !askPiOpen && <AskPiLauncher onOpen={() => setAskPiOpen(true)} issues={total - validCount} />}
+        </div>
+        {!example && askPiOpen && graph.nodes.length > 0 && (
+          <AskPiPanel
+            journeyId={id}
+            journeyName={name}
+            sourceId={userCampaign?.sourceId}
+            nodes={graph.nodes}
+            edges={graph.edges}
+            selectedId={selectedNodeId}
+            apiRef={canvasApi}
+            onClose={() => setAskPiOpen(false)}
+            onPublish={handlePublish}
+            mode={askPiMode}
+            onToggleMode={toggleAskPiMode}
+          />
+        )}
       </div>
 
       <AlertDialog open={confirmSaveOpen} onOpenChange={setConfirmSaveOpen}>

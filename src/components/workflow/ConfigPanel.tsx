@@ -1594,15 +1594,21 @@ function WhatsAppCore({
     onChange({ config: { ...config, [field]: next } });
   };
 
+  // Every {{n}} in header and body must be mapped (a column or a fixed value),
+  // same rule as the SMS and RCS nodes: Meta rejects a send with an empty parameter.
+  const unmappedWa = [...waVarMap, ...waHeaderVarMap].filter((m) => !m.def?.trim()).length;
+
   useEffect(() => {
     const mediaOk = !mediaFormat || mediaMapped;
     const err = !numberSelected
       ? "Select a connected WhatsApp number"
       : mediaFormat && !mediaMapped
         ? `Map the ${mediaFormat.toLowerCase()} URL for this template's header`
-        : undefined;
-    mark(numberSelected && contentReady && mediaOk, err);
-  }, [numberSelected, contentReady, mediaFormat, mediaMapped]);
+        : contentReady && unmappedWa > 0
+          ? `Map ${unmappedWa} template variable${unmappedWa === 1 ? "" : "s"}`
+          : undefined;
+    mark(numberSelected && contentReady && mediaOk && unmappedWa === 0, err);
+  }, [numberSelected, contentReady, mediaFormat, mediaMapped, unmappedWa]);
 
   // Publish the canvas handles (derived from template buttons) AND persist the
   // config so the node restores correctly when reopened.

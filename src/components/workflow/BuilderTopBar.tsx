@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect } from "react";
 import { Link } from "@tanstack/react-router";
-import { ChevronLeft, Save, Rocket, Check, AlertCircle, History } from "lucide-react";
+import { ChevronLeft, Save, Rocket, Check, AlertCircle, History, Sparkle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { CampaignStatus } from "@/lib/campaign-types";
@@ -26,6 +26,8 @@ export function BuilderTopBar({
   objective, description,
   versions = [],
   hasLiveRun = false,
+  askPiOpen,
+  onToggleAskPi,
 }: {
   campaignId: string;
   name: string;
@@ -43,6 +45,10 @@ export function BuilderTopBar({
   versions?: CampaignVersion[];
   /** True when ≥1 associated run is live — publishing then warns it mints a new version. */
   hasLiveRun?: boolean;
+  /** Ask Pi copilot panel state. When `onToggleAskPi` is set the bar shows the Ask Pi
+   *  toggle, and the issues count opens Ask Pi on the remaining issues. */
+  askPiOpen?: boolean;
+  onToggleAskPi?: () => void;
 }) {
   const [editingName, setEditingName] = useState(false);
   const [draft, setDraft] = useState(name);
@@ -126,13 +132,24 @@ export function BuilderTopBar({
           </span>
         )}
 
-        <span className="hidden items-center gap-1 text-[11px] text-muted-foreground lg:inline-flex">
-          {allValid ? (
-            <><Check className="h-3 w-3 text-success" /> {totalNodes} nodes validated</>
-          ) : (
-            <><AlertCircle className="h-3 w-3 text-warning" /> {validNodes}/{totalNodes} nodes configured</>
-          )}
-        </span>
+        {allValid ? (
+          <span className="hidden items-center gap-1 text-[11px] text-muted-foreground lg:inline-flex">
+            <Check className="h-3 w-3 text-success" /> {totalNodes} nodes validated
+          </span>
+        ) : (
+          <button
+            type="button"
+            onClick={onToggleAskPi && !askPiOpen ? onToggleAskPi : undefined}
+            className={cn(
+              "inline-flex items-center gap-1 rounded-md border border-destructive/30 bg-destructive/5 px-2 py-1 text-[11px] font-medium text-destructive",
+              onToggleAskPi && !askPiOpen ? "hover:bg-destructive/10" : "cursor-default",
+            )}
+            title={`${validNodes}/${totalNodes} nodes configured`}
+          >
+            <AlertCircle className="h-3 w-3" />
+            {totalNodes - validNodes} issue{totalNodes - validNodes === 1 ? "" : "s"}
+          </button>
+        )}
 
         <Link
           to="/campaigns/versions/$id"
@@ -146,6 +163,18 @@ export function BuilderTopBar({
       </div>
 
       <div className="flex shrink-0 items-center gap-1">
+        {onToggleAskPi && (
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={onToggleAskPi}
+            aria-pressed={askPiOpen}
+            title={askPiOpen ? "Hide Ask Pi" : "Ask Pi to help finish this journey"}
+            className={cn("h-8 gap-1.5 text-xs", askPiOpen && "border-ai/40 bg-ai/10 text-ai hover:bg-ai/15 hover:text-ai")}
+          >
+            <Sparkle className="h-3.5 w-3.5 fill-current" /> Ask Pi
+          </Button>
+        )}
         <Button
           variant="outline"
           size="sm"
