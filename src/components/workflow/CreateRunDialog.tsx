@@ -179,24 +179,24 @@ export function CreateRunDialog({
     <Dialog open={open} onOpenChange={(v) => { if (!v) reset(); onOpenChange(v); }}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle className="text-base">Run Campaign</DialogTitle>
+          <DialogTitle className="text-base">Run journey</DialogTitle>
           <DialogDescription className="text-xs">
             {isLocked
               ? <>Configure a new run for <span className="font-medium text-foreground">{lockedCampaign!.name}</span>.</>
-              : "Select a campaign, then choose how this run is scoped and sourced."}
+              : "Select a journey, then choose how this run is scoped and sourced."}
           </DialogDescription>
         </DialogHeader>
 
         <div className="max-h-[65vh] space-y-5 overflow-y-auto py-1 pr-1">
           {/* ──────────── 1. Campaign ──────────── */}
-          <Section title="Campaign">
+          <Section title="Journey">
             <div className="space-y-1.5">
               <Label className="text-xs">
-                Campaign <span className="text-destructive">*</span>
+                Journey <span className="text-destructive">*</span>
               </Label>
               <Select value={selectedId} onValueChange={setSelectedId} disabled={isLocked}>
                 <SelectTrigger className="h-9 text-sm">
-                  <SelectValue placeholder="Select a campaign" />
+                  <SelectValue placeholder="Select a journey" />
                 </SelectTrigger>
                 <SelectContent>
                   {catalog.map((c) => (
@@ -208,7 +208,7 @@ export function CreateRunDialog({
               </Select>
               {isLocked && (
                 <p className="flex items-center gap-1 text-[11px] text-muted-foreground">
-                  <Lock className="h-3 w-3" /> Auto-selected from Campaign Builder.
+                  <Lock className="h-3 w-3" /> Auto-selected from the journey builder.
                 </p>
               )}
             </div>
@@ -373,7 +373,7 @@ export function CreateRunDialog({
             Cancel
           </Button>
           <Button size="sm" className="h-8 gap-1.5 text-xs" disabled={!canStart} onClick={submit}>
-            <CtaIcon className="h-3 w-3 fill-current" /> Run Campaign Now
+            <CtaIcon className="h-3 w-3 fill-current" /> Run journey now
           </Button>
         </DialogFooter>
       </DialogContent>

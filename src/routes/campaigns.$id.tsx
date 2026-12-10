@@ -39,8 +39,8 @@ export const Route = createFileRoute("/campaigns/$id")({
   }),
   head: ({ params }) => ({
     meta: [
-      { title: `Campaign ${params.id} · Pi Commerce Enterprise` },
-      { name: "description", content: "Full-screen orchestration canvas for AI-native campaigns." },
+      { title: `Journey ${params.id} · Pi Commerce Enterprise` },
+      { name: "description", content: "Full-screen orchestration canvas for AI-native journeys." },
     ],
   }),
 });
@@ -59,7 +59,7 @@ function CampaignBuilder() {
 
   const [name, setName] = useState(
     isNew
-      ? (seedName?.trim() || "Untitled campaign")
+      ? (seedName?.trim() || "Untitled journey")
       : example?.name ?? userCampaign?.name ?? "Dormant Trader Reactivation",
   );
   const [status, setStatus] = useState<CampaignStatus>(
@@ -153,7 +153,7 @@ function CampaignBuilder() {
       makeVersion({
         version: nextNum,
         trigger: "edit",
-        summary: "Edited the campaign — saved as a new version.",
+        summary: "Edited the journey — saved as a new version.",
       }),
     ]);
     toast.success(`Saved as version ${nextNum}`, { description: name });
@@ -180,8 +180,8 @@ function CampaignBuilder() {
         version: nextNum,
         trigger: first ? "created" : "edit",
         summary: first
-          ? "Initial version — published the campaign."
-          : "Published a new version of the campaign.",
+          ? "Initial version — published the journey."
+          : "Published a new version of the journey.",
       }),
     ]);
     if (hasLiveRun) {

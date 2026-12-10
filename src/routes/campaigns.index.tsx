@@ -37,8 +37,8 @@ export const Route = createFileRoute("/campaigns/")({
   component: CampaignList,
   head: () => ({
     meta: [
-      { title: "Campaigns · Pi Commerce Enterprise" },
-      { name: "description", content: "Design, run and review every orchestrated campaign." },
+      { title: "Journeys · Pi Commerce Enterprise" },
+      { name: "description", content: "Design, run and review every orchestrated journey." },
     ],
   }),
 });
@@ -242,7 +242,7 @@ function CampaignList() {
 
   const handleCreate = (name: string, description?: string, objective?: string) => {
     setCreateOpen(false);
-    toast.success("Campaign created", { description: `${name} · opening builder in Draft` });
+    toast.success("Journey created", { description: `${name} · opening builder in Draft` });
     navigate({ to: "/campaigns/$id", params: { id: "new" }, search: { name, description, objective } as never });
   };
 
@@ -282,16 +282,16 @@ function CampaignList() {
   return (
     <AppShell>
       <PageHeader
-        title="Campaigns"
+        title="Journeys"
         description="Design and orchestrate every customer journey across channels."
         actions={
           tab === "campaigns" ? (
             <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setCreateOpen(true)}>
-              <Plus className="h-3.5 w-3.5" /> Create campaign
+              <Plus className="h-3.5 w-3.5" /> Create journey
             </Button>
           ) : (
             <Button size="sm" className="h-8 gap-1.5 text-xs" onClick={() => setCreateRunOpen(true)}>
-              <Plus className="h-3.5 w-3.5" /> Run Campaign
+              <Plus className="h-3.5 w-3.5" /> Run journey
             </Button>
           )
         }
@@ -300,7 +300,7 @@ function CampaignList() {
 
       <PageTabs<Tab>
         tabs={[
-          { id: "campaigns", label: "Campaigns", count: rows.length },
+          { id: "campaigns", label: "Journeys", count: rows.length },
           { id: "runs", label: "Runs", count: runningCount },
         ]}
         value={tab}
@@ -316,7 +316,7 @@ function CampaignList() {
               <Input
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search campaigns…"
+                placeholder="Search journeys…"
                 className="h-8 pl-8 text-xs"
               />
             </div>
@@ -333,14 +333,14 @@ function CampaignList() {
             <EmptyState onCreate={() => setCreateOpen(true)} />
           ) : filtered.length === 0 ? (
             <div className="rounded-xl border border-dashed border-border bg-card/40 px-6 py-16 text-center">
-              <p className="text-sm text-muted-foreground">No campaigns match these filters.</p>
+              <p className="text-sm text-muted-foreground">No journeys match these filters.</p>
             </div>
           ) : (
             <div className="overflow-hidden rounded-xl border border-border bg-card">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b border-border bg-secondary/30 text-[11px] uppercase tracking-wider text-muted-foreground">
-                    <SortHeader label="Campaign name" k="name" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
+                    <SortHeader label="Journey name" k="name" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                     <SortHeader label="Status" k="state" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
                     <th className="px-4 py-2.5 text-left font-medium">Associated runs</th>
                     <SortHeader label="Last edited" k="lastEdited" sortKey={sortKey} sortDir={sortDir} onSort={toggleSort} />
@@ -361,7 +361,7 @@ function CampaignList() {
                           <button
                             type="button"
                             onClick={() => copyId(c.id)}
-                            title="Copy campaign ID"
+                            title="Copy journey ID"
                             className="group/id flex items-center gap-1 font-mono text-[11px] text-muted-foreground transition-colors hover:text-foreground"
                           >
                             {c.id}
@@ -444,7 +444,7 @@ function CampaignList() {
           {filtered.length > 0 && (
             <div className="mt-3 flex items-center justify-between gap-3">
               <p className="text-[12px] text-muted-foreground">
-                Showing {cRangeStart}–{cRangeEnd} of {sorted.length} campaigns
+                Showing {cRangeStart}–{cRangeEnd} of {sorted.length} journeys
               </p>
               {cTotalPages > 1 && (
                 <div className="flex items-center gap-1.5">
@@ -479,7 +479,7 @@ function CampaignList() {
               <Input
                 value={rQuery}
                 onChange={(e) => setRQuery(e.target.value)}
-                placeholder="Search by run id or campaign…"
+                placeholder="Search by run id or journey…"
                 className="h-8 pl-8 text-xs"
               />
             </div>
@@ -506,7 +506,7 @@ function CampaignList() {
               <thead>
                 <tr className="border-b border-border bg-secondary/30 text-[11px] uppercase tracking-wider text-muted-foreground">
                   <th className="px-4 py-2.5 text-left font-medium">Run ID</th>
-                  <th className="px-4 py-2.5 text-left font-medium">Campaign</th>
+                  <th className="px-4 py-2.5 text-left font-medium">Journey</th>
                   <th className="px-4 py-2.5 text-left font-medium">Status</th>
                   <th className="px-4 py-2.5 text-left font-medium">Run type</th>
                   <th className="px-4 py-2.5 text-left font-medium">Audience source</th>
@@ -784,12 +784,12 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
       <div className="mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-border bg-secondary">
         <Workflow className="h-6 w-6 text-muted-foreground" />
       </div>
-      <h3 className="text-base font-semibold">No campaigns yet</h3>
+      <h3 className="text-base font-semibold">No journeys yet</h3>
       <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-        Create your first campaign to start orchestrating customer journeys across channels.
+        Create your first journey to start orchestrating customer engagement across channels.
       </p>
       <Button size="sm" className="mt-5 h-8 gap-1.5 text-xs" onClick={onCreate}>
-        <Plus className="h-3.5 w-3.5" /> Create campaign
+        <Plus className="h-3.5 w-3.5" /> Create journey
       </Button>
     </div>
   );
@@ -819,9 +819,9 @@ function CreateCampaignDialog({
     <Dialog open={open} onOpenChange={(v) => { if (!v) reset(); onOpenChange(v); }}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle className="text-base">Create a Campaign</DialogTitle>
+          <DialogTitle className="text-base">Create a journey</DialogTitle>
           <DialogDescription className="text-xs">
-            Start from a proven template, or name a blank campaign and design it yourself.
+            Start from a proven template, or name a blank journey and design it yourself.
           </DialogDescription>
         </DialogHeader>
 
@@ -848,7 +848,7 @@ function CreateCampaignDialog({
 
         <div className="space-y-4 py-1">
           <div className="space-y-1.5">
-            <Label htmlFor="cname" className="text-xs">Campaign name <span className="text-destructive">*</span></Label>
+            <Label htmlFor="cname" className="text-xs">Journey name <span className="text-destructive">*</span></Label>
             <Input
               id="cname"
               autoFocus
@@ -866,7 +866,7 @@ function CreateCampaignDialog({
               id="cdesc"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Briefly describe the goal of this campaign…"
+              placeholder="Briefly describe the goal of this journey…"
               rows={3}
               className="resize-none text-sm"
             />
