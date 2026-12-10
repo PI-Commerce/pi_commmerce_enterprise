@@ -311,7 +311,7 @@ export function AskPiPanel({
     push({
       role: "user",
       auto: true,
-      text: `I copied **${brief.name}** from Explore. Here's the full brief; help me get it ready to publish.`,
+      text: `I started this journey from the **${brief.name}** template. Here's the full brief; help me get it ready to publish.`,
       cards: [{ type: "brief" }],
     });
     think(2100, () => {
@@ -755,7 +755,7 @@ export function AskPiPanel({
   const contextLabel = contextNodeId ? ctxHelpers.stepLabel(contextNodeId) : journeyName;
 
   const contextText = useMemo(
-    () => buildAskPiContext({ brief, issues, inventory: inventory(), source: sourceId ? "Templates → Explore" : undefined }),
+    () => buildAskPiContext({ brief, issues, inventory: inventory(), source: sourceId ? `the ${brief.name} template` : undefined }),
     // Recomputed when the dialog opens.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [contextOpen],

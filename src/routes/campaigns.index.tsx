@@ -21,7 +21,7 @@ import {
   CircleDashed, CircleCheck, CircleX, CirclePause, CircleDot,
   Pause, Play, Square, ArrowUp, ArrowDown, ChevronsUpDown, Check,
   ChevronLeft, ChevronRight,
-  Webhook,
+  Webhook, LayoutTemplate, ArrowRight,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -29,6 +29,8 @@ import { STATUS_TONE, type CampaignStatus } from "@/lib/campaign-types";
 import { EXAMPLE_CAMPAIGN_NAMES, EXAMPLE_CAMPAIGNS } from "@/lib/campaign-examples";
 import { lockFreeformWorkflow } from "@/lib/freeform-types";
 import { CreateRunDialog, type CampaignOption, type CreateRunPayload } from "@/components/workflow/CreateRunDialog";
+import { StartFromTemplateDialog } from "@/components/workflow/StartFromTemplateDialog";
+import { useUserCampaigns } from "@/lib/campaign-store";
 
 
 export const Route = createFileRoute("/campaigns/")({
@@ -147,7 +149,25 @@ type Tab = "campaigns" | "runs";
 function CampaignList() {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("campaigns");
-  const [rows] = useState<CampaignRow[]>(INITIAL);
+  const [seedRows] = useState<CampaignRow[]>(INITIAL);
+  // Journeys copied from a template (here or in Templates → Explore) sit on top.
+  const userCampaigns = useUserCampaigns();
+  const rows: CampaignRow[] = [
+    ...userCampaigns.map((c): CampaignRow => ({
+      id: c.id,
+      name: c.name,
+      state: c.status,
+      createdAt: `Today · ${new Date(c.createdAtTs).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`,
+      createdAtTs: c.createdAtTs,
+      lastEdited: "just now",
+      lastEditedTs: c.createdAtTs,
+      runType: "one-time",
+      lastRun: "—",
+      activeRuns: 0,
+    })),
+    ...seedRows,
+  ];
+  const [templatesOpen, setTemplatesOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [fState, setFState] = useState<"all" | CampaignStatus>("all");
   const [createOpen, setCreateOpen] = useState(false);
@@ -570,6 +590,12 @@ function CampaignList() {
         open={createOpen}
         onOpenChange={setCreateOpen}
         onCreate={handleCreate}
+        onExploreTemplates={() => { setCreateOpen(false); setTemplatesOpen(true); }}
+      />
+      <StartFromTemplateDialog
+        open={templatesOpen}
+        onOpenChange={setTemplatesOpen}
+        onStartBlank={() => { setTemplatesOpen(false); setCreateOpen(true); }}
       />
       <CreateRunDialog
         open={createRunOpen}
@@ -770,11 +796,13 @@ function EmptyState({ onCreate }: { onCreate: () => void }) {
 }
 
 function CreateCampaignDialog({
-  open, onOpenChange, onCreate,
+  open, onOpenChange, onCreate, onExploreTemplates,
 }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onCreate: (name: string, description?: string, objective?: string) => void;
+  /** Open the "Start from a template" picker instead. */
+  onExploreTemplates: () => void;
 }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -793,11 +821,32 @@ function CreateCampaignDialog({
         <DialogHeader>
           <DialogTitle className="text-base">Create a Campaign</DialogTitle>
           <DialogDescription className="text-xs">
-            Name your campaign. You'll design the orchestration in the next step.
+            Start from a proven template, or name a blank campaign and design it yourself.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 py-2">
+        <button
+          type="button"
+          onClick={() => { reset(); onExploreTemplates(); }}
+          className="group flex w-full min-w-0 items-center gap-3 rounded-xl border border-border bg-secondary/40 px-3.5 py-3 text-left transition-colors hover:border-foreground/20 hover:bg-secondary/70"
+        >
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-lg border border-border bg-background">
+            <LayoutTemplate className="h-4.5 w-4.5 text-foreground" />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[13.5px] font-medium text-foreground">Explore templates</span>
+            <span className="line-clamp-1 text-[12px] text-muted-foreground">Copy a pre-built, multi-channel journey and bind your own templates, agents and sender with Ask Pi</span>
+          </span>
+          <ArrowRight className="h-4 w-4 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
+        </button>
+
+        <div className="flex items-center gap-3">
+          <span className="h-px flex-1 bg-border" />
+          <span className="text-[10.5px] font-medium uppercase tracking-wider text-muted-foreground">Or start blank</span>
+          <span className="h-px flex-1 bg-border" />
+        </div>
+
+        <div className="space-y-4 py-1">
           <div className="space-y-1.5">
             <Label htmlFor="cname" className="text-xs">Campaign name <span className="text-destructive">*</span></Label>
             <Input
