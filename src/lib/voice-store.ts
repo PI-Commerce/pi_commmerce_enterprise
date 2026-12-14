@@ -1,23 +1,23 @@
 /**
- * Shared Voice channel state: the workspace's phone numbers and their routing,
- * plus your telephony accounts: connected provider accounts (Exotel, Twilio,
- * ...) and SIP trunks.
+ * Shared Voice channel state: the workspace's connections to the Pi Commerce
+ * voice platform (private SIP trunks, app and web calling) and the phone
+ * numbers mapped to agents over them.
  *
  * Same pattern as {@link file://./sms-store.ts} (module-level store +
  * `useSyncExternalStore`), so Channels -> Voice and the voice agent builder's
- * test-call picker read one list of numbers.
+ * caller ID picker read one list of numbers.
  *
  * In-memory only: a hard refresh resets to seed data.
  */
 import { useSyncExternalStore } from "react";
 import { toast } from "sonner";
 import {
-  SEED_PROVIDER_ACCOUNTS, SEED_VOICE_NUMBERS, SEED_VOICE_CALLS, makesOutgoing,
-  type ProviderAccount, type VoiceNumber, type VoiceCallRow,
+  SEED_CONNECTIONS, SEED_VOICE_NUMBERS, SEED_VOICE_CALLS, isLive, makesOutgoing,
+  type VoiceConnection, type VoiceNumber, type VoiceCallRow,
 } from "@/lib/voice-numbers";
 
 let numbers: VoiceNumber[] = SEED_VOICE_NUMBERS;
-let accounts: ProviderAccount[] = SEED_PROVIDER_ACCOUNTS;
+let connections: VoiceConnection[] = SEED_CONNECTIONS;
 
 const listeners = new Set<() => void>();
 
@@ -29,6 +29,8 @@ function subscribe(cb: () => void) {
   listeners.add(cb);
   return () => listeners.delete(cb);
 }
+
+/* ------------------------------ Numbers ------------------------------ */
 
 /** Imperative read, for use outside React. */
 export function getVoiceNumbers(): VoiceNumber[] {
@@ -44,7 +46,7 @@ export function useVoiceNumbers(): VoiceNumber[] {
   return useSyncExternalStore(subscribe, () => numbers, () => SEED_VOICE_NUMBERS);
 }
 
-/** Active numbers that can place outgoing calls (caller ID choices). */
+/** Active numbers your dialer can call from (caller ID choices). */
 export function outgoingCapable(list: VoiceNumber[]): VoiceNumber[] {
   return list.filter((n) => n.status === "active" && makesOutgoing(n));
 }
@@ -55,54 +57,71 @@ export function updateVoiceNumber(id: string, patch: Partial<VoiceNumber>) {
 }
 
 /**
- * Add a number. It starts as "activating" and goes live a few seconds later
- * (the carrier or trunk check completing).
+ * Map numbers onto a trunk. Each starts as "activating" while Pi Commerce
+ * confirms the mapping. On a live trunk that takes a few seconds in the demo;
+ * on a trunk still in setup, mappings are confirmed as part of go-live.
  */
-export function addVoiceNumber(n: VoiceNumber) {
-  numbers = [...numbers, { ...n, status: "activating" }];
+export function addVoiceNumbers(list: VoiceNumber[]) {
+  if (list.length === 0) return;
+  numbers = [...numbers, ...list.map((n) => ({ ...n, status: "activating" as const }))];
   emit();
+  const live = list.filter((n) => {
+    const c = getVoiceConnection(n.connectionId);
+    return c ? isLive(c) : false;
+  });
+  if (live.length === 0) return;
   setTimeout(() => {
-    if (!numbers.some((x) => x.id === n.id)) return;
-    updateVoiceNumber(n.id, { status: "active" });
-    toast.success(`${n.e164} is live`, { description: n.label });
-  }, 6000);
+    const ids = new Set(live.map((n) => n.id));
+    const still = numbers.filter((x) => ids.has(x.id));
+    if (still.length === 0) return;
+    numbers = numbers.map((x) => (ids.has(x.id) ? { ...x, status: "active" } : x));
+    emit();
+    toast.success(still.length === 1 ? `${still[0].e164} is mapped` : `${still.length} numbers are mapped`, {
+      description: "Calls your IVR sends for them now reach their agents.",
+    });
+  }, 5000);
 }
 
-/** Give a number back (or disconnect a SIP number). */
-export function releaseVoiceNumber(id: string) {
+/** Remove a number's mapping. The number stays with your carrier. */
+export function removeVoiceNumber(id: string) {
   numbers = numbers.filter((n) => n.id !== id);
   emit();
 }
 
-/* ------------------------- Provider accounts ------------------------- */
+/* ---------------------------- Connections ---------------------------- */
 
-/** Reactive list of connected provider accounts (Exotel, Twilio, ...). */
-export function useProviderAccounts(): ProviderAccount[] {
-  return useSyncExternalStore(subscribe, () => accounts, () => SEED_PROVIDER_ACCOUNTS);
+/** Reactive list of connections: private SIP trunks and app and web calling. */
+export function useVoiceConnections(): VoiceConnection[] {
+  return useSyncExternalStore(subscribe, () => connections, () => SEED_CONNECTIONS);
 }
 
-export function getProviderAccount(id?: string): ProviderAccount | undefined {
-  return id ? accounts.find((a) => a.id === id) : undefined;
+export function getVoiceConnection(id?: string): VoiceConnection | undefined {
+  return id ? connections.find((c) => c.id === id) : undefined;
 }
 
-export function connectProviderAccount(a: ProviderAccount) {
-  accounts = [...accounts, a];
+export function addVoiceConnection(c: VoiceConnection) {
+  connections = [...connections, c];
   emit();
 }
 
-/** Numbers in the workspace that live in this account or trunk. */
-export function numbersInAccount(list: VoiceNumber[], accountId: string): VoiceNumber[] {
-  return list.filter((n) => n.connection.accountId === accountId);
-}
-
-/** Only possible once no number in the workspace lives in it. */
-export function disconnectProviderAccount(id: string) {
-  if (numbersInAccount(numbers, id).length > 0) return;
-  accounts = accounts.filter((a) => a.id !== id);
+export function updateVoiceConnection(id: string, patch: Partial<VoiceConnection>) {
+  connections = connections.map((c) => (c.id === id ? { ...c, ...patch } : c));
   emit();
 }
 
-/** Recent calls across every number (static demo log). */
+/** Numbers in the workspace mapped on this connection. */
+export function numbersOn(list: VoiceNumber[], connectionId: string): VoiceNumber[] {
+  return list.filter((n) => n.connectionId === connectionId);
+}
+
+/** Only possible once no number is mapped on it. */
+export function removeVoiceConnection(id: string) {
+  if (numbersOn(numbers, id).length > 0) return;
+  connections = connections.filter((c) => c.id !== id);
+  emit();
+}
+
+/** Recent calls across every number and app scenario (static demo log). */
 export function getVoiceCalls(): VoiceCallRow[] {
   return SEED_VOICE_CALLS;
 }

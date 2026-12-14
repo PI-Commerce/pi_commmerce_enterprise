@@ -6,34 +6,42 @@ import { PageTabs } from "@/components/app/Tabs";
 import { Button } from "@/components/ui/button";
 import { VoiceNumbers } from "@/components/integrations/VoiceNumbers";
 import { VoiceNumberSheet } from "@/components/integrations/VoiceNumberSheet";
-import { VoiceAddNumberDialog, type AddNumberStart } from "@/components/integrations/VoiceAddNumberDialog";
+import { VoiceConnections, VoiceConnectionSheet } from "@/components/integrations/VoiceConnections";
+import { VoiceAddNumbersDialog, VoiceConnectDialog } from "@/components/integrations/VoiceConnectDialog";
 import { VoiceCallLog } from "@/components/integrations/VoiceCallLog";
-import { useVoiceNumbers } from "@/lib/voice-store";
+import { useVoiceConnections, useVoiceNumbers } from "@/lib/voice-store";
 
 export const Route = createFileRoute("/channels/voice")({
   component: VoiceManage,
   head: () => ({ meta: [{ title: "Voice · Pi Commerce Enterprise" }] }),
 });
 
-type Tab = "numbers" | "calls";
+type Tab = "numbers" | "connections" | "calls";
 
 /**
- * Channels -> Voice. The workspace's phone numbers: how each is used
- * (incoming, outgoing or both), the one voice agent that answers its incoming
- * calls, open hours and fallback rules, caller ID health, and a log of recent
- * calls. "Add number" picks a provider, then buys a number (on Pi Commerce's
- * account or yours), imports one from your provider account, or adds one on a
- * SIP trunk.
+ * Channels -> Voice. Bring your own telephony: your numbers, carrier and IVR
+ * stay yours, and your SBC, dialer or app sends calls to Pi Commerce.
+ *  - Numbers: each number your IVR sends over a trunk and the agent that
+ *    answers it.
+ *  - Connections: private SIP trunks (IPsec tunnel or leased line) and app and
+ *    web calling (WSS), with setup progress, what Pi Commerce provides, go-live
+ *    tests and failover codes.
+ *  - Calls: recent calls and where each ended up.
  */
 function VoiceManage() {
   const numbers = useVoiceNumbers();
+  const connections = useVoiceConnections();
   const [tab, setTab] = useState<Tab>("numbers");
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [addOpen, setAddOpen] = useState(false);
-  const [addStart, setAddStart] = useState<AddNumberStart>("numbers");
-  const openAdd = (start: AddNumberStart) => { setAddStart(start); setAddOpen(true); };
+  const [numberId, setNumberId] = useState<string | null>(null);
+  const [connectionId, setConnectionId] = useState<string | null>(null);
+  const [connectOpen, setConnectOpen] = useState(false);
+  const [addFor, setAddFor] = useState<{ connectionId: string | null } | null>(null);
 
-  const opened = openId ? numbers.find((n) => n.id === openId) : undefined;
+  const opened = numberId ? numbers.find((n) => n.id === numberId) : undefined;
+
+  // Only one sheet at a time: opening one closes the other.
+  const openNumber = (id: string) => { setConnectionId(null); setNumberId(id); };
+  const openConnection = (id: string) => { setNumberId(null); setConnectionId(id); };
 
   return (
     <AppShell bare>
@@ -44,11 +52,11 @@ function VoiceManage() {
             <div className="min-w-0">
               <h1 className="text-[22px] font-semibold tracking-tight">Voice</h1>
               <p className="mt-1 text-sm text-muted-foreground">
-                Your phone numbers, how each one is used, and the AI agent that answers incoming calls.
+                Connect your own telephony. Your numbers, carrier and IVR stay yours; Pi Commerce's agents answer the calls you send.
               </p>
             </div>
-            <Button size="sm" onClick={() => openAdd("numbers")} className="h-8 shrink-0 gap-1.5 text-xs">
-              <Plus className="h-3.5 w-3.5" /> Add number
+            <Button size="sm" onClick={() => setConnectOpen(true)} className="h-8 shrink-0 gap-1.5 text-xs">
+              <Plus className="h-3.5 w-3.5" /> Add connection
             </Button>
           </div>
 
@@ -58,6 +66,7 @@ function VoiceManage() {
               onChange={setTab}
               tabs={[
                 { id: "numbers", label: "Numbers", count: numbers.length },
+                { id: "connections", label: "Connections", count: connections.length },
                 { id: "calls", label: "Calls" },
               ]}
             />
@@ -66,20 +75,34 @@ function VoiceManage() {
 
         {/* Body */}
         <div className="min-h-0 flex-1">
-          {tab === "numbers" ? (
-            <VoiceNumbers numbers={numbers} onOpen={setOpenId} onConnectAccount={() => openAdd("configure")} />
-          ) : (
-            <VoiceCallLog numbers={numbers} />
+          {tab === "numbers" && (
+            <VoiceNumbers numbers={numbers} onOpen={openNumber} onAdd={() => setAddFor({ connectionId: null })} />
           )}
+          {tab === "connections" && (
+            <VoiceConnections connections={connections} numbers={numbers} onOpen={openConnection} onAdd={() => setConnectOpen(true)} />
+          )}
+          {tab === "calls" && <VoiceCallLog numbers={numbers} />}
         </div>
       </div>
 
-      <VoiceNumberSheet number={opened} onClose={() => setOpenId(null)} />
-      <VoiceAddNumberDialog
-        open={addOpen}
-        start={addStart}
-        onOpenChange={setAddOpen}
-        onAdded={(id) => { setTab("numbers"); setOpenId(id); }}
+      <VoiceNumberSheet number={opened} onClose={() => setNumberId(null)} onOpenConnection={openConnection} />
+      <VoiceConnectionSheet
+        connectionId={connectionId}
+        numbers={numbers}
+        onClose={() => setConnectionId(null)}
+        onOpenNumber={openNumber}
+        onAddNumbers={(id) => setAddFor({ connectionId: id })}
+      />
+      <VoiceConnectDialog
+        open={connectOpen}
+        onOpenChange={setConnectOpen}
+        onCreated={(id) => { setTab("connections"); openConnection(id); }}
+      />
+      <VoiceAddNumbersDialog
+        open={!!addFor}
+        connectionId={addFor?.connectionId ?? null}
+        onOpenChange={(v) => { if (!v) setAddFor(null); }}
+        onAdded={(ids) => { if (ids.length === 1 && !connectionId) openNumber(ids[0]); }}
       />
     </AppShell>
   );
