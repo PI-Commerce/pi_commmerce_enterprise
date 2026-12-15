@@ -1,12 +1,12 @@
 import { useMemo, useState } from "react";
-import { Bot as BotIcon, PhoneIncoming, PhoneOutgoing, Smartphone, Undo2 } from "lucide-react";
+import { Bot as BotIcon, FlaskConical, GitBranch, PhoneIncoming, PhoneOutgoing, Smartphone, Undo2, Users, Voicemail } from "lucide-react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
   OUTCOME_LABEL, OUTCOME_TONE, agentById, callTimeLabel, fmtDuration,
   type VoiceCallRow, type VoiceNumber,
 } from "@/lib/voice-numbers";
-import { getVoiceCalls, getVoiceConnection } from "@/lib/voice-store";
+import { getFlow, getVoiceCalls, getVoiceConnection } from "@/lib/voice-store";
 import { TONE_BADGE } from "@/components/integrations/VoiceParts";
 
 type Direction = "all" | "in" | "out";
@@ -20,13 +20,14 @@ const APP = "__app";
 export function VoiceCallLog({ numbers }: { numbers: VoiceNumber[] }) {
   const [line, setLine] = useState("all");
   const [direction, setDirection] = useState<Direction>("all");
+  const [showTests, setShowTests] = useState(true);
 
   const byId = useMemo(() => new Map(numbers.map((n) => [n.id, n])), [numbers]);
   const rows = useMemo(
     () => getVoiceCalls()
-      .filter((c) => (line === "all" || (line === APP ? !!c.scenario : c.numberId === line)) && (direction === "all" || c.direction === direction))
+      .filter((c) => (line === "all" || (line === APP ? !!c.scenario : c.numberId === line)) && (direction === "all" || c.direction === direction) && (showTests || !c.test))
       .sort((a, b) => a.minutesAgo - b.minutesAgo),
-    [line, direction],
+    [line, direction, showTests],
   );
 
   return (
@@ -37,6 +38,9 @@ export function VoiceCallLog({ numbers }: { numbers: VoiceNumber[] }) {
             Last 48 hours · {rows.length} {rows.length === 1 ? "call" : "calls"}
           </p>
           <div className="flex items-center gap-2">
+            <button type="button" onClick={() => setShowTests(!showTests)} className={cn("h-8 rounded-md border px-2.5 text-xs", showTests ? "border-foreground/40 bg-accent" : "border-border text-muted-foreground")}>
+              {showTests ? "✓ " : ""}Test calls
+            </button>
             <Select value={line} onValueChange={setLine}>
               <SelectTrigger className="h-8 w-[220px] text-xs" aria-label="Filter by number"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -97,7 +101,10 @@ function CallRow({ c, n }: { c: VoiceCallRow; n?: VoiceNumber }) {
           <DirIcon className={cn("h-3.5 w-3.5 shrink-0", c.direction === "in" ? "text-ai" : "text-muted-foreground")} />
           <span className="text-[12.5px] text-foreground">{callTimeLabel(c.minutesAgo)}</span>
         </div>
-        <p className="mt-0.5 pl-[22px] text-[11px] text-muted-foreground">{c.direction === "in" ? "Incoming" : "Outgoing"}</p>
+        <p className="mt-0.5 flex items-center gap-1 pl-[22px] text-[11px] text-muted-foreground">
+          {c.direction === "in" ? "Incoming" : "Outgoing"}
+          {c.test && <span className="inline-flex items-center gap-0.5 rounded-full border border-border bg-secondary px-1.5 text-[10px] font-medium"><FlaskConical className="h-2.5 w-2.5" /> Test</span>}
+        </p>
       </td>
       <td className="px-4 py-3">
         <p className="text-[12.5px] font-medium text-foreground">{c.customer ?? "Unknown caller"}</p>
@@ -113,6 +120,12 @@ function CallRow({ c, n }: { c: VoiceCallRow; n?: VoiceNumber }) {
           <>
             <p className="text-[12.5px] text-foreground">{n?.label ?? "Removed number"}</p>
             {n && <p className="mt-0.5 whitespace-nowrap font-mono text-[11.5px] tabular-nums text-muted-foreground">{n.e164}</p>}
+            {c.flowId && (
+              <p className="mt-1 flex items-start gap-1 text-[11px] text-muted-foreground">
+                <GitBranch className="mt-px h-3 w-3 shrink-0 text-violet-600 dark:text-violet-300" />
+                <span>{getFlow(c.flowId)?.name}{c.path ? `: ${c.path}` : ""}</span>
+              </p>
+            )}
           </>
         )}
       </td>
@@ -121,6 +134,10 @@ function CallRow({ c, n }: { c: VoiceCallRow; n?: VoiceNumber }) {
           <span className="flex items-center gap-1.5 text-[12.5px] font-medium text-foreground">
             <BotIcon className="h-3.5 w-3.5 shrink-0 text-ai" /> {agent.name}
           </span>
+        ) : c.outcome === "transferred" ? (
+          <span className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Users className="h-3.5 w-3.5 shrink-0" /> {c.reason ?? "Your team"}</span>
+        ) : c.outcome === "voicemail" ? (
+          <span className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground"><Voicemail className="h-3.5 w-3.5 shrink-0" /> Voicemail</span>
         ) : c.outcome === "failed_over" ? (
           <span className="flex items-center gap-1.5 text-[12.5px] text-muted-foreground">
             <Undo2 className="h-3.5 w-3.5 shrink-0" /> {failover ?? "Your fallback"}

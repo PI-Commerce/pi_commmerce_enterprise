@@ -1,7 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
-  ArrowRight, Bot as BotIcon, Cable, Check, ChevronLeft, Info, Lock, Plus, Server, Smartphone, X,
+  ArrowRight, Bot as BotIcon, Cable, Check, ChevronLeft, Info, Lock, Network, Plus, Server, Smartphone, X,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -9,12 +9,13 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
-  ALL_PENDING, CODEC_LABEL, DTMF_LABEL, EMPTY_STATS, ESCALATION_LABEL, IDENTITY_LABEL, NETWORK_PATH_LABEL, PLATFORM_PORTS,
-  formatIndianNumber, isCidr, isIpv4, phoneDigits, placeOf, voiceAgentOptions,
-  type Codec, type DtmfMethod, type Escalation, type IdentityType, type NetworkPath, type VoiceConnection, type VoiceNumber,
+  ALL_PASSED, ALL_PENDING, CODEC_LABEL, DTMF_LABEL, EMPTY_STATS, ESCALATION_LABEL, IDENTITY_LABEL, NETWORK_PATH_LABEL, PI_SIP, PLATFORM_PORTS,
+  SIP_AUTH_LABEL, SIP_CARRIERS, defaultAnswer, formatIndianNumber, isCarrierIp, isCidr, isIpv4, phoneDigits, placeOf, voiceAgentOptions,
+  type Codec, type DtmfMethod, type Escalation, type IdentityType, type NetworkPath, type SipAuthMode, type SipTransport,
+  type VoiceConnection, type VoiceNumber,
 } from "@/lib/voice-numbers";
-import { addVoiceConnection, addVoiceNumbers, useVoiceConnections, useVoiceNumbers } from "@/lib/voice-store";
-import { CheckRow, Field, ListInput, Note, Segmented } from "@/components/integrations/VoiceParts";
+import { addVoiceConnection, addVoiceNumbers, updateVoiceConnection, useVoiceConnections, useVoiceNumbers } from "@/lib/voice-store";
+import { CheckRow, CopyBox, Field, ListInput, Note, PhaseTag, Segmented } from "@/components/integrations/VoiceParts";
 
 /* ------------------------------------------------------------------ */
 /* Number rows (shared by the trunk form and "Add numbers")            */
@@ -62,7 +63,7 @@ function makeNumber(e164: string, agentId: string, connectionId: string, i: numb
     status: "activating",
     use: "inbound",
     connectionId,
-    agentId,
+    answer: defaultAnswer({ mode: "agent", agentId }),
     addedOn: "Today",
     reputation: "good",
     stats: EMPTY_STATS,
@@ -114,7 +115,10 @@ function NumberRows({ rows, onChange }: { rows: NumberRow[]; onChange: (r: Numbe
 /* Add connection                                                      */
 /* ------------------------------------------------------------------ */
 
-type Kind = "choose" | "sip" | "app";
+type Kind = "choose" | "sip" | "isip" | "app";
+/** Where the dialog opens: the choice, or straight into one kind of connection. */
+export type ConnectStart = Kind;
+const ISIP_STEPS = ["General", "Security", "Calls", "Review"] as const;
 const SIP_STEPS = ["General", "Network", "Calls", "Capacity and failover", "Review"] as const;
 const APP_STEPS = ["General", "Scenarios", "Capacity and fallback", "Review"] as const;
 
@@ -137,10 +141,11 @@ const DH_GROUPS = ["Group 14 (MODP-2048)", "Group 19 (ECP-256)", "Group 20 (ECP-
  * Submitting creates the connection as "Submitted"; Pi Commerce then shares its
  * SIP and media addresses and runs the go-live tests with you.
  */
-export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
+export function VoiceConnectDialog({ open, onOpenChange, onCreated, start = "choose" }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   onCreated: (id: string) => void;
+  start?: ConnectStart;
 }) {
   const existing = useVoiceNumbers();
   const taken = useMemo(() => new Set(existing.map((n) => phoneDigits(n.e164))), [existing]);
@@ -176,12 +181,23 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
   const [codecs, setCodecs] = useState<Codec[]>(["PCMA"]);
   const [dtmf, setDtmf] = useState<DtmfMethod>("rfc2833");
 
+  // SIP trunk over the internet
+  const [isCarrier, setIsCarrier] = useState(SIP_CARRIERS[0]);
+  const [isAddress, setIsAddress] = useState("");
+  const [isPort, setIsPort] = useState("5061");
+  const [isTransport, setIsTransport] = useState<SipTransport>("tls");
+  const [isAuth, setIsAuth] = useState<SipAuthMode>("ip");
+  const [isIps, setIsIps] = useState<string[]>([]);
+  const [isUser, setIsUser] = useState("");
+  const [isSrtp, setIsSrtp] = useState(true);
+  const [isPass] = useState(() => Math.random().toString(36).slice(2, 10) + Math.random().toString(36).slice(2, 8).toUpperCase());
+
   // App and web
   const [org, setOrg] = useState("");
   const [vertical, setVertical] = useState("");
   const [scenarios, setScenarios] = useState<ScenarioRow[]>([newScenario()]);
 
-  const steps: readonly string[] = kind === "app" ? APP_STEPS : SIP_STEPS;
+  const steps: readonly string[] = kind === "app" ? APP_STEPS : kind === "isip" ? ISIP_STEPS : SIP_STEPS;
 
   const reset = () => {
     setKind("choose"); setStep(0);
@@ -191,6 +207,7 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
     setCarrier(""); setCircuitId(""); setHandoff(""); setBandwidth(""); setSbcIps([]); setRows([newRow()]);
     setIdentity("MOBILENO"); setCodecs(["PCMA"]); setDtmf("rfc2833");
     setOrg(""); setVertical(""); setScenarios([newScenario()]);
+    setIsCarrier(SIP_CARRIERS[0]); setIsAddress(""); setIsPort("5061"); setIsTransport("tls"); setIsAuth("ip"); setIsIps([]); setIsUser(""); setIsSrtp(true);
   };
 
   const close = (v: boolean) => {
@@ -198,18 +215,20 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
     if (!v) reset();
   };
 
-  const choose = (k: "sip" | "app") => {
+  const choose = (k: Exclude<Kind, "choose">) => {
     setKind(k);
     setStep(0);
     setEscalation(k === "app" ? "callback" : "disconnect");
   };
+
+  useEffect(() => { if (open) { if (start !== "choose") choose(start); else setKind("choose"); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The first problem on the current step, or undefined. */
   const problem = (): string | undefined => {
     const label = steps[step];
     if (label === "General") {
       if (!name.trim()) return "Give the connection a name.";
-      if (kind === "sip" && !inbound && !outbound) return "Pick at least one kind of call this trunk carries.";
+      if ((kind === "sip" || kind === "isip") && !inbound && !outbound) return "Pick at least one kind of call this trunk carries.";
       if (kind === "app" && (!/^[A-Z0-9_]+$/i.test(org.trim()) || !/^[A-Z0-9_]+$/i.test(vertical.trim()))) {
         return "Enter the org and business vertical your app sends, e.g. RETAIL and SUPPORT.";
       }
@@ -224,6 +243,11 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
         if (!Number.isFinite(bw) || bw <= 0) return "Enter the circuit's bandwidth in Mbps.";
       }
       if (sbcIps.length === 0) return "Add the static IPs your SBC, IVR or dialer sends SIP from.";
+    }
+    if (label === "Security") {
+      if (outbound && !isAddress.trim()) return "Enter where outgoing calls go on your carrier's side.";
+      if (isAuth === "ip" && isIps.length === 0) return "Add the IPs your carrier sends calls from.";
+      if (isAuth !== "ip" && !isUser.trim()) return "Enter a username for the trunk.";
     }
     if (label === "Calls") {
       if (inbound) {
@@ -270,6 +294,29 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
     };
     let conn: VoiceConnection;
     let added: VoiceNumber[] = [];
+    if (kind === "isip") {
+      const trunkId = `trk_${Math.random().toString(36).slice(2, 7).toUpperCase()}`;
+      conn = {
+        ...base, status: "live", peakConcurrency: 20, cps: 2, gates: ALL_PASSED,
+        failover: { target: "", label: "" },
+        kind: "sip",
+        trunk: {
+          carrier: isCarrier, trunkId, inbound, outbound, address: isAddress.trim(), port: Number(isPort) || 5061, transport: isTransport,
+          auth: isAuth, username: isAuth === "ip" ? undefined : isUser.trim(), carrierIps: isIps, srtp: isSrtp, health: "waiting",
+        },
+      };
+      if (inbound) added = readRows(rows, taken).list.map((r, i) => makeNumber(r.e164, r.agentId, id, i));
+      addVoiceConnection(conn);
+      addVoiceNumbers(added);
+      setTimeout(() => {
+        updateVoiceConnection(id, { trunk: { ...conn.trunk!, health: "ready" } });
+        toast.success(`${conn.name} is ready`, { description: `${isCarrier} reached Pi Commerce.` });
+      }, 6000);
+      toast.success("Trunk created", { description: "Give your carrier the setup values on the trunk's page." });
+      close(false);
+      onCreated(id);
+      return;
+    }
     if (kind === "sip") {
       conn = {
         ...base,
@@ -353,6 +400,63 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
               </div>
 
               <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
+                {kind === "isip" && steps[step] === "General" && (
+                  <>
+                    <Field label="Trunk name">
+                      <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Airtel SIP trunk" className="h-9 text-sm" />
+                    </Field>
+                    <Field label="Carrier or phone system">
+                      <Select value={isCarrier} onValueChange={setIsCarrier}>
+                        <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+                        <SelectContent>{SIP_CARRIERS.map((c) => <SelectItem key={c} value={c} className="text-sm">{c}</SelectItem>)}</SelectContent>
+                      </Select>
+                    </Field>
+                    <Field label="Calls this trunk carries">
+                      <div className="space-y-2">
+                        <CheckRow checked={inbound} onChange={setInbound} title="Incoming" desc="Your carrier sends calls for your numbers to Pi Commerce." />
+                        <CheckRow checked={outbound} onChange={setOutbound} title="Outgoing" desc="Agents and campaigns call out through your carrier, from your numbers." />
+                      </div>
+                    </Field>
+                  </>
+                )}
+
+                {kind === "isip" && steps[step] === "Security" && (
+                  <>
+                    <Field label="How Pi Commerce knows calls are really from your carrier">
+                      <div className="space-y-2">
+                        {(["ip", "digest", "registration"] as SipAuthMode[]).map((m) => (
+                          <CheckRow key={m} checked={isAuth === m} onChange={() => setIsAuth(m)} title={SIP_AUTH_LABEL[m]}
+                            desc={m === "ip" ? "Calls are accepted only from your carrier's IP addresses. Most common." : m === "digest" ? "Your carrier signs in with a username and password on each call." : "Pi Commerce registers with your carrier, like a desk phone. For PBXs."} />
+                        ))}
+                      </div>
+                    </Field>
+                    {isAuth === "ip" ? (
+                      <Field label="Your carrier's IP addresses" hint="Single IPs, or ranges up to /24. Your carrier gives you these.">
+                        <ListInput values={isIps} onChange={setIsIps} placeholder="125.16.40.0/28" validate={isCarrierIp} max={32} invalidMessage="Enter an IP like 125.16.40.10, or a range up to /24." />
+                      </Field>
+                    ) : (
+                      <div className="grid gap-3 sm:grid-cols-2">
+                        <Field label="Username"><Input value={isUser} onChange={(e) => setIsUser(e.target.value)} placeholder="acme-trunk" className="h-9 font-mono text-sm" /></Field>
+                        <Field label="Password" hint="Generated for you. Copy it now; it's shown only once."><CopyBox value={isPass} /></Field>
+                      </div>
+                    )}
+                    {outbound && (
+                      <div className="grid gap-3 sm:grid-cols-[1fr_120px]">
+                        <Field label="Where outgoing calls go" hint="Your carrier's SIP address."><Input value={isAddress} onChange={(e) => setIsAddress(e.target.value)} placeholder="sip.airtel-acme.in" className="h-9 font-mono text-sm" /></Field>
+                        <Field label="Port"><Input value={isPort} onChange={(e) => setIsPort(e.target.value)} className="h-9 text-sm tabular-nums" /></Field>
+                      </div>
+                    )}
+                    <Field label="Encryption">
+                      <div className="space-y-2">
+                        <CheckRow checked={isTransport === "tls"} onChange={() => { setIsTransport("tls"); setIsPort("5061"); }} title="Encrypted signalling (TLS)" desc="Recommended. Tata Tele requires it." />
+                        <CheckRow checked={isTransport !== "tls"} onChange={() => { setIsTransport("udp"); setIsPort("5060"); }} title="Unencrypted (UDP)" desc="Only if your carrier doesn't support TLS." />
+                        <CheckRow checked={isSrtp} onChange={setIsSrtp} title="Encrypt the audio (SRTP)" />
+                      </div>
+                    </Field>
+                    <Note icon={Info}>Your carrier sends calls to <span className="font-mono text-foreground">{PI_SIP.host}</span>. The trunk's page shows every value to give them, and an echo test.</Note>
+                  </>
+                )}
+
                 {kind === "sip" && steps[step] === "General" && (
                   <>
                     <Field label="Connection name">
@@ -416,7 +520,7 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
                         <NumberRows rows={rows} onChange={setRows} />
                       </Field>
                     )}
-                    {outbound && (
+                    {kind === "sip" && outbound && (
                       <Field label="What your dialer puts in From" hint="Sent with the call reference in the User-to-User header when a customer answers.">
                         <Segmented<IdentityType>
                           value={identity}
@@ -425,7 +529,7 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
                         />
                       </Field>
                     )}
-                    <Field label="Codecs your SBC offers">
+                    {kind === "sip" && <Field label="Codecs your SBC offers">
                       <div className="space-y-2">
                         {(["PCMA", "G729"] as Codec[]).map((k) => (
                           <CheckRow
@@ -436,10 +540,11 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
                           />
                         ))}
                       </div>
-                    </Field>
-                    <Field label="Keypad tones (DTMF)">
+                    </Field>}
+                    {kind === "sip" && <Field label="Keypad tones (DTMF)">
                       <Segmented<DtmfMethod> value={dtmf} onChange={setDtmf} options={[{ value: "rfc2833", label: DTMF_LABEL.rfc2833 }, { value: "sip_info", label: DTMF_LABEL.sip_info }]} />
-                    </Field>
+                    </Field>}
+                    {kind === "isip" && !inbound && <Note icon={Info}>This trunk only makes outgoing calls, so there are no numbers to map. Add its numbers as caller IDs from the Numbers tab.</Note>}
                   </>
                 )}
 
@@ -525,7 +630,15 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
                     kind={kind}
                     rows={[
                       ["Name", name.trim()],
-                      ...(kind === "sip"
+                      ...(kind === "isip"
+                        ? ([
+                            ["Carrier", isCarrier],
+                            ["Calls", [inbound && "Incoming", outbound && "Outgoing"].filter(Boolean).join(" and ")],
+                            ["Security", `${SIP_AUTH_LABEL[isAuth]}${isAuth === "ip" ? ` (${isIps.join(", ")})` : ` (${isUser})`} · ${isTransport === "tls" ? "TLS" : "UDP"}${isSrtp ? " · SRTP" : ""}`],
+                            ...(outbound ? [["Outgoing calls go to", `${isAddress}:${isPort}`]] : []),
+                            ...(inbound ? [["Numbers", readRows(rows, taken).list.map((r) => r.e164).join(", ")]] : []),
+                          ] as [string, string][])
+                        : kind === "sip"
                         ? ([
                             ["Network", NETWORK_PATH_LABEL[path]],
                             ...(path === "ipsec"
@@ -542,9 +655,11 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
                             ["CallContext", `Org ${org.trim().toUpperCase()} · BusinessVertical ${vertical.trim().toUpperCase()}`],
                             ["Scenarios", scenarios.filter((s) => s.scenario.trim()).map((s) => (s.subType.trim() ? `${s.scenario.trim()} / ${s.subType.trim()}` : s.scenario.trim())).join(", ")],
                           ] as [string, string][])),
-                      ["Capacity", `${peak} calls at once · ${cps} new per second`],
-                      [kind === "app" ? "Fallback" : "Failover", `${failLabel.trim() || (kind === "app" ? "In-app fallback" : "Fallback queue")} · ${failTarget.trim()}`],
-                      ["Handing calls to your team", ESCALATION_LABEL[escalation]],
+                      ...(kind === "isip" ? [] : ([
+                        ["Capacity", `${peak} calls at once · ${cps} new per second`],
+                        [kind === "app" ? "Fallback" : "Failover", `${failLabel.trim() || (kind === "app" ? "In-app fallback" : "Fallback queue")} · ${failTarget.trim()}`],
+                        ["Handing calls to your team", ESCALATION_LABEL[escalation]],
+                      ] as [string, string][])),
                     ]}
                   />
                 )}
@@ -553,7 +668,7 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
               <div className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-6 py-3">
                 <Button variant="outline" size="sm" onClick={() => close(false)} className="h-8 text-xs">Cancel</Button>
                 {isLast ? (
-                  <Button size="sm" onClick={submit} className="h-8 text-xs">Submit for setup</Button>
+                  <Button size="sm" onClick={submit} className="h-8 text-xs">{kind === "isip" ? "Create trunk" : "Submit for setup"}</Button>
                 ) : (
                   <Button size="sm" onClick={next} className="h-8 gap-1.5 text-xs">Continue <ArrowRight className="h-3.5 w-3.5" /></Button>
                 )}
@@ -566,47 +681,51 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated }: {
   );
 }
 
-function ChooseKind({ onChoose }: { onChoose: (k: "sip" | "app") => void }) {
+function ChooseKind({ onChoose }: { onChoose: (k: Exclude<Kind, "choose">) => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-border px-6 pb-4 pt-5">
-        <DialogTitle className="pr-8 text-[16px] font-semibold">Add a connection</DialogTitle>
+        <DialogTitle className="pr-8 text-[16px] font-semibold">Connect your phone system</DialogTitle>
         <DialogDescription className="mt-1 text-[12.5px]">
-          You keep your numbers, carrier and IVR. Your telephony starts each call and Pi Commerce answers it.
+          For teams with their own carrier, IVR, dialer or app. You keep your numbers and carrier; Pi Commerce's agents answer the calls you send.
         </DialogDescription>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-5">
         <KindCard
+          icon={Network}
+          title="SIP trunk over the internet"
+          tag="For carriers and PBXs: Airtel, Tata, Jio, Exotel vSIP"
+          desc="Your carrier sends calls to Pi Commerce over the internet, encrypted with TLS and SRTP. Set up in minutes."
+          facts={["TLS and SRTP", "IP allowlist or password", "Incoming and outgoing"]}
+          phase="next"
+          onClick={() => onChoose("isip")}
+        />
+        <KindCard
           icon={Server}
           title="Private SIP trunk"
-          tag="For helplines, IVRs, SBCs and dialers"
-          desc="Your SBC sends calls to Pi Commerce over a site-to-site IPsec tunnel or a dedicated leased line, from IPs Pi Commerce allowlists."
-          facts={["SIP over UDP 5061", "G.711 A-law or G.729", "Incoming and outgoing"]}
+          tag="For contact centres, IVRs, SBCs and dialers"
+          desc="Your SBC sends calls over a site-to-site IPsec tunnel or a dedicated leased line, from IPs Pi Commerce allowlists. Your IVR takes back any call we can't handle."
+          facts={["SIP over UDP 5061", "G.711 A-law or G.729", "Go-live tests"]}
+          phase="now"
           onClick={() => onChoose("sip")}
         />
         <KindCard
           icon={Smartphone}
           title="App and web calling"
           tag="For mobile apps, web and softphones"
-          desc="Your app calls Pi Commerce over the public internet with a short-lived token on each call. No network setup."
+          desc="Your app calls Pi Commerce over the internet with a short-lived token on each call. No phone number or network setup."
           facts={["SIP over WSS 443", "Opus with DTLS-SRTP", "Scenario picks the agent"]}
+          phase="now"
           onClick={() => onChoose("app")}
-        />
-        <KindCard
-          icon={Cable}
-          title="Hosted numbers"
-          tag="For IVRs without a tunnel or leased line"
-          desc="Forward calls from your IVR to a number Pi Commerce hosts, or send them over a SIP trunk to it."
-          facts={["Coming soon"]}
-          soon
         />
       </div>
     </div>
   );
 }
 
-function KindCard({ icon: Icon, title, tag, desc, facts, onClick, soon }: {
+function KindCard({ icon: Icon, title, tag, desc, facts, onClick, soon, phase }: {
   icon: React.ComponentType<{ className?: string }>; title: string; tag: string; desc: string; facts: string[]; onClick?: () => void; soon?: boolean;
+  phase?: "now" | "instant" | "next" | "end";
 }) {
   return (
     <button
@@ -624,6 +743,7 @@ function KindCard({ icon: Icon, title, tag, desc, facts, onClick, soon }: {
           <span className="text-[13.5px] font-semibold text-foreground">{title}</span>
           <span className="text-[11.5px] text-muted-foreground">{tag}</span>
           {soon && <span className="rounded-full border border-border bg-secondary px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">Soon</span>}
+          {phase && <PhaseTag phase={phase} />}
         </span>
         <span className="mt-1 block text-[12px] text-muted-foreground">{desc}</span>
         {!soon && (
@@ -684,14 +804,23 @@ function Review({ kind, rows }: { kind: Kind; rows: [string, string][] }) {
           </div>
         ))}
       </dl>
-      <Note icon={Info}>
+      {kind === "isip" ? (
+        <Note icon={Info}>
+          <p className="font-medium text-foreground">What happens next</p>
+          <ol className="mt-1 list-decimal space-y-0.5 pl-4">
+            <li>The trunk is created straight away.</li>
+            <li>Give your carrier the setup values on the trunk's page: Pi Commerce's SIP address and IPs.</li>
+            <li>Run the echo test. The trunk shows Ready once your carrier's first call arrives.</li>
+          </ol>
+        </Note>
+      ) : <Note icon={Info}>
         <p className="font-medium text-foreground">What happens next</p>
         <ol className="mt-1 list-decimal space-y-0.5 pl-4">
           <li>Pi Commerce reviews your details and sends {kind === "app" ? "your tenant ID and authentication key" : "its SIP address, media proxy range, tunnel or circuit details and your tenant ID"}.</li>
           <li>{kind === "app" ? "Your app team points the app at the endpoint and adds the call headers." : "Your network team brings up the connection and allows Pi Commerce's addresses."}</li>
           <li>You run the six go-live tests together in staging. Calls go live once all pass.</li>
         </ol>
-      </Note>
+      </Note>}
     </>
   );
 }
@@ -710,7 +839,7 @@ export function VoiceAddNumbersDialog({ open, connectionId, onOpenChange, onAdde
 }) {
   const existing = useVoiceNumbers();
   const connections = useVoiceConnections();
-  const trunks = connections.filter((c) => c.kind === "private_sip" && c.sip?.inbound);
+  const trunks = connections.filter((c) => (c.kind === "private_sip" && c.sip?.inbound) || (c.kind === "sip" && c.trunk?.inbound));
   const taken = useMemo(() => new Set(existing.map((n) => phoneDigits(n.e164))), [existing]);
   const [picked, setPicked] = useState<string | null>(null);
   const [rows, setRows] = useState<NumberRow[]>([newRow()]);

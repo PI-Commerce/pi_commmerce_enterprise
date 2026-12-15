@@ -1,12 +1,16 @@
 import { useState } from "react";
 import { toast } from "sonner";
-import { Check, Copy, Loader2, Server, Smartphone, X } from "lucide-react";
+import {
+  ArrowLeftRight, Check, Copy, Grid3x3, Loader2, Lock, Map as MapIcon, Network, PhoneIncoming, PhoneOutgoing, Server, Smartphone, X,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  STATUS_LABEL, gatesPassed, GATES, type ConnectionKind, type HealthTone, type VoiceConnection,
+  PROVIDERS, STATUS_LABEL, gatesPassed, GATES,
+  type Capabilities, type ConnectionKind, type HealthTone, type ProviderId, type VoiceConnection,
 } from "@/lib/voice-numbers";
+import { PHASE_LABEL, setPhaseLabels, usePhaseLabels, type Phase } from "@/lib/voice-phases";
 
 /* Shared building blocks for Channels -> Voice: badges, copy boxes, fields. */
 
@@ -40,20 +44,126 @@ export function ConnectionStatusBadge({ c }: { c: VoiceConnection }) {
   return <HealthBadge tone="muted" label={STATUS_LABEL[c.status]} />;
 }
 
-/** Icon tile for a connection: a trunk, or app and web calling. */
-export function ConnectionMark({ kind, small }: { kind: ConnectionKind; small?: boolean }) {
-  const Icon = kind === "app_wss" ? Smartphone : Server;
+/** Monogram tile for a telephony provider. */
+export function ProviderMark({ provider, small }: { provider: ProviderId; small?: boolean }) {
+  const p = PROVIDERS[provider];
   return (
-    <span
-      className={cn(
-        "grid shrink-0 place-items-center rounded-lg",
-        kind === "app_wss" ? "bg-sky-500/10 text-sky-700 dark:text-sky-300" : "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
-        small ? "h-6 w-6" : "h-8 w-8",
-      )}
-      aria-hidden
-    >
+    <span className={cn("grid shrink-0 place-items-center rounded-lg font-semibold", p.tint, small ? "h-6 w-6 text-[10px]" : "h-8 w-8 text-[12px]")} aria-hidden>
+      {p.name.slice(0, 2)}
+    </span>
+  );
+}
+
+const KIND_ICON: Record<ConnectionKind, React.ComponentType<{ className?: string }>> = {
+  pi: Grid3x3,
+  provider: Server,
+  sip: Network,
+  private_sip: Lock,
+  app_wss: Smartphone,
+};
+
+const KIND_TINT: Record<ConnectionKind, string> = {
+  pi: "bg-foreground text-background",
+  provider: "bg-secondary text-foreground",
+  sip: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  private_sip: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
+  app_wss: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+};
+
+/** Icon tile for a connection. Provider accounts show the provider's monogram. */
+export function ConnectionMark({ kind, conn, small }: { kind?: ConnectionKind; conn?: VoiceConnection; small?: boolean }) {
+  const k = conn?.kind ?? kind ?? "sip";
+  if (k === "provider" && conn?.account) return <ProviderMark provider={conn.account.provider} small={small} />;
+  const Icon = KIND_ICON[k];
+  return (
+    <span className={cn("grid shrink-0 place-items-center rounded-lg", KIND_TINT[k], small ? "h-6 w-6" : "h-8 w-8")} aria-hidden>
       <Icon className={small ? "h-3.5 w-3.5" : "h-4 w-4"} />
     </span>
+  );
+}
+
+/* ------------------------------ Roadmap labels ------------------------------ */
+
+const PHASE_STYLE: Record<Phase, string> = {
+  now: "border-success/40 bg-success/10 text-success",
+  instant: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  next: "border-warning/40 bg-warning/10 text-warning",
+  end: "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+};
+
+/** Which phase a feature belongs to. Shown only while roadmap labels are on. */
+export function PhaseTag({ phase, className }: { phase: Phase; className?: string }) {
+  const on = usePhaseLabels();
+  if (!on) return null;
+  return (
+    <span className={cn("inline-flex shrink-0 items-center whitespace-nowrap rounded-md border px-1.5 py-px text-[10px] font-semibold uppercase tracking-wide", PHASE_STYLE[phase], className)}>
+      {PHASE_LABEL[phase]}
+    </span>
+  );
+}
+
+/** Turns roadmap labels on and off across Voice and Inbound. */
+export function PhaseSwitch() {
+  const on = usePhaseLabels();
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={on}
+      onClick={() => setPhaseLabels(!on)}
+      className={cn(
+        "inline-flex h-8 items-center gap-2 rounded-md border px-2.5 text-xs transition-colors",
+        on ? "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300" : "border-border text-muted-foreground hover:text-foreground",
+      )}
+      title="Show which phase each feature belongs to"
+    >
+      <MapIcon className="h-3.5 w-3.5" />
+      Roadmap labels
+      <span className={cn("relative h-4 w-7 rounded-full transition-colors", on ? "bg-violet-500" : "bg-muted-foreground/30")}>
+        <span className={cn("absolute top-0.5 h-3 w-3 rounded-full bg-white transition-all", on ? "left-3.5" : "left-0.5")} />
+      </span>
+    </button>
+  );
+}
+
+/** A legend of the four phases, shown under page headers while labels are on. */
+export function PhaseLegend() {
+  const on = usePhaseLabels();
+  if (!on) return null;
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+      {(Object.keys(PHASE_LABEL) as Phase[]).map((p) => <PhaseTag key={p} phase={p} />)}
+      <span>Each feature shows the phase it ships in.</span>
+    </div>
+  );
+}
+
+/* ------------------------------ Capabilities ------------------------------ */
+
+/** What a number can do: incoming, outgoing, keypad input, transfer to a person. */
+export function CapabilityBadges({ caps, compact }: { caps: Capabilities; compact?: boolean }) {
+  const items: { on: boolean; label: string; icon: React.ComponentType<{ className?: string }> }[] = [
+    { on: caps.incoming, label: "Incoming", icon: PhoneIncoming },
+    { on: caps.outgoing, label: "Outgoing", icon: PhoneOutgoing },
+    { on: caps.keypad, label: "Keypad", icon: Grid3x3 },
+    { on: caps.transfer, label: "Transfer", icon: ArrowLeftRight },
+  ];
+  return (
+    <div className="flex flex-wrap gap-1">
+      {items.map((i) => (
+        <span
+          key={i.label}
+          title={`${i.label}: ${i.on ? "supported" : "not supported on this number"}`}
+          className={cn(
+            "inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10.5px] font-medium",
+            i.on ? "border-border bg-secondary text-foreground" : "border-dashed border-border text-muted-foreground/60 line-through",
+          )}
+        >
+          <i.icon className="h-2.5 w-2.5" />
+          {!compact && i.label}
+        </span>
+      ))}
+    </div>
   );
 }
 

@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
-  AlertTriangle, Bot as BotIcon, ChevronRight, ExternalLink, Info, PhoneIncoming, PhoneOutgoing, Server, Trash2, Undo2,
+  AlertTriangle, Bot as BotIcon, ChevronRight, ExternalLink, GitBranch, Info, PhoneCall, PhoneForwarded, PhoneIncoming, PhoneOutgoing,
+  ShieldAlert, Trash2, Users,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import {
@@ -11,107 +12,122 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
-  NUMBER_TYPE_LABEL, REPUTATION_LABEL, agentById, agentsCallingFrom, answerRate, compactE164, connectionSummary,
-  healthIssues, makesOutgoing, pct, takesIncoming, voiceAgentOptions,
-  type VoiceConnection, type VoiceNumber, type VoiceNumberUse,
+  NUMBER_TYPE_LABEL, OUTSIDE_LABEL, PROVIDERS, RENEWAL_GRACE_DAYS, REPUTATION_LABEL, WEEKDAYS, agentById, agentsCallingFrom, answerRate,
+  capabilities, compactE164, connectionSummary, formatInr, healthIssues, makesOutgoing, pct, sourceLabel, takesIncoming, voiceAgentOptions,
+  type AnswerMode, type NumberAnswer, type OutsideHours, type VoiceConnection, type VoiceNumber, type VoiceNumberUse,
 } from "@/lib/voice-numbers";
-import { getVoiceConnection, removeVoiceNumber, updateVoiceNumber } from "@/lib/voice-store";
 import {
-  Block, ConnectionMark, ConnectionStatusBadge, CopyBox, Field, HealthBadge, Note, Readout, Segmented, TONE_BADGE,
+  getVoiceConnection, numberBlockers, removeVoiceNumber, savePool, updateVoiceNumber, useFlows, usePools,
+} from "@/lib/voice-store";
+import {
+  Block, CapabilityBadges, ConnectionMark, CopyBox, Field, HealthBadge, Note, PhaseTag, Readout, Segmented, TONE_BADGE,
 } from "@/components/integrations/VoiceParts";
 
-/** The Diversion header your SBC sends so Pi Commerce knows which number was dialed. */
+const PHONE_RE = /^\+\d[\d\s-]{7,17}$/;
+
+/** The Diversion header a private-trunk SBC sends so Pi Commerce knows which number was dialed. */
 export function diversionHeader(n: VoiceNumber, conn?: VoiceConnection): string {
-  const host = conn?.sip?.sbcIps[0] ?? "<your SBC IP>";
-  return `Diversion: <sip:${compactE164(n.e164)}@${host}>;reason=unconditional`;
+  return `Diversion: <sip:${compactE164(n.e164)}@${conn?.sip?.sbcIps[0] ?? "<your SBC IP>"}>;reason=unconditional`;
+}
+
+function validate(d: VoiceNumber): string | undefined {
+  if (!d.label.trim()) return "Give the number a name.";
+  if (!takesIncoming(d)) return undefined;
+  const a = d.answer;
+  if (a.backup && !PHONE_RE.test((a.backupNumber ?? "").trim())) return "Enter the backup number with its country code.";
+  if (a.mode === "agent") {
+    if (!a.agentId) return "Pick the agent that answers.";
+    if (a.teamFirst !== "never" && !PHONE_RE.test((a.teamNumber ?? "").trim())) return "Enter your team's number with its country code.";
+    if (a.hours === "custom" && (a.days.length === 0 || a.open >= a.close)) return "Pick open days, and a closing time after the opening time.";
+    if (a.hours === "custom" && a.outside === "forward" && !PHONE_RE.test((a.forwardTo ?? "").trim())) return "Enter the outside-hours forwarding number.";
+  }
+  if (a.mode === "flow" && !a.flowId) return "Pick a call flow.";
+  if (a.mode === "forward" && !PHONE_RE.test((a.forwardTo ?? "").trim())) return "Enter the number to forward to, with its country code.";
+  return undefined;
 }
 
 /**
- * One number: its name and use, the agent its incoming calls are mapped to,
- * the header your SBC sends for it, what happens when the agent can't take a
- * call (Pi Commerce rejects it and your IVR fails over), caller ID health for
- * your dialer, 7-day usage, and the trunk it uses. Edits are held in a draft
- * until Save.
+ * One number, as the routing hub: what answers it (an AI agent with open
+ * hours, team-first ringing and an outside-hours rule; a call flow; or a
+ * forward), a backup-mode kill switch, outgoing use (pools, caller ID health,
+ * agents calling from it), 7-day usage, and where it comes from. Edits are
+ * held in a draft until Save. Release is blocked while something uses it.
  */
-export function VoiceNumberSheet({ number, onClose, onOpenConnection }: {
+export function VoiceNumberSheet({ number, onClose, onOpenConnection, onTest }: {
   number: VoiceNumber | undefined;
   onClose: () => void;
   onOpenConnection: (id: string) => void;
+  onTest: (id: string) => void;
 }) {
   const [draft, setDraft] = useState<VoiceNumber | undefined>(number);
-  const [confirmRemove, setConfirmRemove] = useState(false);
-
-  // Reset the draft whenever a different number is opened.
+  const [confirm, setConfirm] = useState(false);
   useEffect(() => { setDraft(number); }, [number?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const open = !!number;
   const d = draft && number && draft.id === number.id ? draft : number;
   const conn = getVoiceConnection(number?.connectionId);
-
-  const patch = (p: Partial<VoiceNumber>) => setDraft((cur) => (cur ? { ...cur, ...p } : cur));
+  const caps = d ? capabilities(d, conn) : undefined;
+  const patch = (p: Partial<VoiceNumber>) => setDraft((c) => (c ? { ...c, ...p } : c));
+  const patchA = (p: Partial<NumberAnswer>) => setDraft((c) => (c ? { ...c, answer: { ...c.answer, ...p } } : c));
 
   const save = () => {
-    if (!d || !number) return;
-    if (!d.label.trim()) { toast.error("Can't save yet", { description: "Give the number a name." }); return; }
-    if (takesIncoming(d) && !d.agentId) { toast.error("Can't save yet", { description: "Pick the agent that answers incoming calls." }); return; }
-    updateVoiceNumber(d.id, { label: d.label.trim(), use: d.use, agentId: d.agentId });
+    if (!d) return;
+    const err = validate(d);
+    if (err) { toast.error("Can't save yet", { description: err }); return; }
+    updateVoiceNumber(d.id, { label: d.label.trim(), use: d.use, answer: d.answer });
     toast.success("Number updated", { description: `${d.e164} · ${d.label.trim()}` });
     onClose();
   };
 
-  const remove = () => {
+  const rented = !!number?.rental;
+  const blockers = number ? numberBlockers(number.id) : [];
+
+  const release = () => {
     if (!number) return;
     removeVoiceNumber(number.id);
-    toast.success("Number removed", { description: `${number.e164}. Make sure your IVR stops sending its calls.` });
-    setConfirmRemove(false);
+    toast.success(rented ? "Number released" : "Number removed", { description: number.e164 });
+    setConfirm(false);
     onClose();
   };
 
   return (
     <>
-      <Sheet open={open} onOpenChange={(v) => { if (!v) onClose(); }}>
-        <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-[600px]">
-          {d && (
+      <Sheet open={!!number} onOpenChange={(v) => { if (!v) onClose(); }}>
+        <SheetContent className="flex w-full flex-col gap-0 p-0 sm:max-w-[620px]">
+          {d && caps && (
             <>
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-                <Header n={d} saved={number!} conn={conn} />
+                <Header n={d} saved={number!} conn={conn} onTest={() => onTest(d.id)} />
 
                 <div className="mt-6 space-y-7">
                   <Block title="Number">
-                    <Field label="Name" hint="Shown across Pi Commerce so your team knows what this line is for.">
-                      <Input value={d.label} onChange={(e) => patch({ label: e.target.value })} className="h-9 text-sm" />
-                    </Field>
-                    <Field label="Use" hint="Incoming: your IVR sends this helpline's calls to an agent. Outgoing: your dialer calls customers from it.">
+                    <Field label="Name"><Input value={d.label} onChange={(e) => patch({ label: e.target.value })} className="h-9 text-sm" /></Field>
+                    <Field label="Use">
                       <Segmented<VoiceNumberUse>
                         value={d.use}
                         onChange={(use) => patch({ use })}
                         options={[
-                          { value: "inbound", label: "Incoming", icon: PhoneIncoming },
-                          { value: "outbound", label: "Outgoing", icon: PhoneOutgoing },
-                          { value: "both", label: "Both" },
+                          ...(caps.incoming ? [{ value: "inbound" as const, label: "Incoming", icon: PhoneIncoming }] : []),
+                          ...(caps.outgoing ? [{ value: "outbound" as const, label: "Outgoing", icon: PhoneOutgoing }] : []),
+                          ...(caps.incoming && caps.outgoing ? [{ value: "both" as const, label: "Both" }] : []),
                         ]}
                       />
                     </Field>
                   </Block>
 
-                  {takesIncoming(d) && <IncomingBlock n={d} conn={conn} onAgent={(agentId) => patch({ agentId })} />}
+                  {takesIncoming(d) && <AnswerBlock n={d} conn={conn} patchA={patchA} transfer={caps.transfer} />}
                   {makesOutgoing(d) && <OutgoingBlock n={d} />}
                   <UsageBlock n={number!} />
-                  {conn && <TrunkBlock conn={conn} onOpen={() => onOpenConnection(conn.id)} />}
+                  <SourceBlock n={d} conn={conn} onOpen={() => conn && onOpenConnection(conn.id)} />
                 </div>
               </div>
 
               <div className="flex shrink-0 items-center justify-between gap-2 border-t border-border bg-background px-6 py-3">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => setConfirmRemove(true)}
-                  className="h-8 gap-1.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                >
-                  <Trash2 className="h-3.5 w-3.5" /> Remove number
+                <Button variant="ghost" size="sm" onClick={() => setConfirm(true)} className="h-8 gap-1.5 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive">
+                  <Trash2 className="h-3.5 w-3.5" /> {rented ? "Release number" : "Remove number"}
                 </Button>
                 <div className="flex items-center gap-2">
                   <Button variant="outline" size="sm" onClick={onClose} className="h-8 text-xs">Cancel</Button>
@@ -123,20 +139,30 @@ export function VoiceNumberSheet({ number, onClose, onOpenConnection }: {
         </SheetContent>
       </Sheet>
 
-      <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
+      <AlertDialog open={confirm} onOpenChange={setConfirm}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {number?.e164}?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Pi Commerce stops answering this number. Calls your IVR still sends for it are rejected with 403 and fail over
-              to your fallback queue, so stop sending them first. The number stays with your carrier, and you can add it again later.
+            <AlertDialogTitle>{blockers.length ? `${number?.e164} is still in use` : `${rented ? "Release" : "Remove"} ${number?.e164}?`}</AlertDialogTitle>
+            <AlertDialogDescription asChild>
+              <div>
+                {blockers.length ? (
+                  <>
+                    <p>Stop using it in these places first, so no calls fail:</p>
+                    <ul className="mt-2 list-disc pl-5">{blockers.map((b) => <li key={b}>{b}</li>)}</ul>
+                  </>
+                ) : rented ? (
+                  <p>The number goes back to the carrier and stops taking or making calls. Its monthly rent stops, and you may not get it back.</p>
+                ) : (
+                  <p>Pi Commerce stops answering and calling from this number. It stays with {conn ? sourceLabel(number!, conn) : "your provider"}, and you can add it again later.</p>
+                )}
+              </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep it</AlertDialogCancel>
-            <AlertDialogAction onClick={remove} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">
-              Remove
-            </AlertDialogAction>
+            <AlertDialogCancel>{blockers.length ? "OK" : "Keep it"}</AlertDialogCancel>
+            {!blockers.length && (
+              <AlertDialogAction onClick={release} className="bg-destructive text-destructive-foreground hover:bg-destructive/90">{rented ? "Release" : "Remove"}</AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -144,15 +170,24 @@ export function VoiceNumberSheet({ number, onClose, onOpenConnection }: {
   );
 }
 
-function Header({ n, saved, conn }: { n: VoiceNumber; saved: VoiceNumber; conn?: VoiceConnection }) {
-  // Health reflects what is live now, not unsaved edits.
-  const issues = healthIssues(saved, conn);
+function Header({ n, saved, conn, onTest }: { n: VoiceNumber; saved: VoiceNumber; conn?: VoiceConnection; onTest: () => void }) {
+  const flows = useFlows();
+  const flowLive = saved.answer.mode === "flow" ? flows.find((f) => f.id === saved.answer.flowId)?.status === "live" : undefined;
+  const issues = healthIssues(saved, conn, flowLive);
   return (
     <div className="pr-8">
-      <SheetTitle className="font-mono text-[20px] tabular-nums tracking-tight">{n.e164}</SheetTitle>
-      <SheetDescription className="mt-1 text-[12.5px]">
-        {NUMBER_TYPE_LABEL[n.type]} · {n.city} · {conn?.name ?? "No trunk"} · Added {n.addedOn}{n.test ? " · Test line" : ""}
-      </SheetDescription>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <SheetTitle className="font-mono text-[20px] tabular-nums tracking-tight">{n.e164}</SheetTitle>
+          <SheetDescription className="mt-1 text-[12.5px]">
+            {NUMBER_TYPE_LABEL[n.type]} · {n.city} · {sourceLabel(n, conn)} · Added {n.addedOn}{n.test ? " · Test line" : ""}
+          </SheetDescription>
+        </div>
+        {takesIncoming(n) && (
+          <Button variant="outline" size="sm" onClick={onTest} className="h-8 shrink-0 gap-1.5 text-xs"><PhoneCall className="h-3.5 w-3.5" /> Test call</Button>
+        )}
+      </div>
+      <div className="mt-2"><CapabilityBadges caps={capabilities(n, conn)} /></div>
       {issues.length === 0 ? (
         <div className="mt-3"><HealthBadge tone="good" label="Healthy" /></div>
       ) : (
@@ -169,97 +204,190 @@ function Header({ n, saved, conn }: { n: VoiceNumber; saved: VoiceNumber; conn?:
   );
 }
 
-function IncomingBlock({ n, conn, onAgent }: { n: VoiceNumber; conn?: VoiceConnection; onAgent: (id: string) => void }) {
-  const agents = voiceAgentOptions();
-  const agent = agentById(n.agentId);
-  return (
-    <Block title="Incoming calls" icon={PhoneIncoming}>
-      <Field label="Answered by" hint="Pi Commerce matches the number your caller dialed to this agent.">
-        <div className="flex items-center gap-2">
-          <Select value={n.agentId ?? ""} onValueChange={onAgent}>
-            <SelectTrigger className="h-9 flex-1 text-sm"><SelectValue placeholder="Pick a voice agent" /></SelectTrigger>
-            <SelectContent>
-              {agents.map((a) => (
-                <SelectItem key={a.id} value={a.id} className="text-sm">
-                  <span className="flex items-center gap-2">
-                    <BotIcon className="h-3.5 w-3.5 text-ai" />
-                    {a.name}
-                    {a.status !== "live" && <span className="text-[11px] capitalize text-muted-foreground">({a.status})</span>}
-                  </span>
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          {agent && (
-            <Button asChild variant="outline" size="sm" className="h-9 gap-1.5 text-xs">
-              <Link to="/agents/$id" params={{ id: agent.id }}>
-                Open <ExternalLink className="h-3 w-3" />
-              </Link>
-            </Button>
-          )}
-        </div>
-        {agent && agent.status !== "live" && (
-          <p className="mt-1.5 flex items-start gap-1.5 text-[11.5px] text-warning">
-            <AlertTriangle className="mt-px h-3 w-3 shrink-0" />
-            This agent is {agent.status}. Until it is live, Pi Commerce rejects this number's calls with 503 and your IVR fails them over.
-          </p>
-        )}
-      </Field>
+/* ------------------------------ When someone calls ------------------------------ */
 
-      <CopyBox
-        label="Your SBC sends"
-        value={diversionHeader(n, conn)}
-        hint="On every call for this number, with the caller's number in From. Pi Commerce reads the dialed number from Diversion."
+function AnswerBlock({ n, conn, patchA, transfer }: { n: VoiceNumber; conn?: VoiceConnection; patchA: (p: Partial<NumberAnswer>) => void; transfer: boolean }) {
+  const a = n.answer;
+  const flows = useFlows();
+  const agent = agentById(a.agentId);
+  const flow = flows.find((f) => f.id === a.flowId);
+  return (
+    <Block title="When someone calls" icon={PhoneIncoming}>
+      <Segmented<AnswerMode>
+        value={a.mode}
+        onChange={(mode) => patchA({ mode })}
+        options={[
+          { value: "agent", label: "AI agent", icon: BotIcon },
+          { value: "flow", label: "Call flow", icon: GitBranch },
+          { value: "forward", label: "Forward", icon: PhoneForwarded },
+          { value: "none", label: "Nothing yet" },
+        ]}
       />
 
-      <div className="rounded-lg border border-border bg-card px-3 py-2.5">
-        <p className="flex items-center gap-1.5 text-[12px] font-medium"><Undo2 className="h-3.5 w-3.5 text-muted-foreground" /> When the agent can't take a call</p>
-        <p className="mt-1 text-[11.5px] text-muted-foreground">
-          Pi Commerce rejects it before answering (503 if the agent isn't live, 500 if it has no free capacity), so callers never hear dead air.
-          Your IVR then sends the call to {conn ? <span className="font-medium text-foreground">{conn.failover.label} ({conn.failover.target})</span> : "your fallback queue"}.
-        </p>
+      {a.mode === "agent" && (
+        <div className="space-y-5">
+          <Field label="Answered by">
+            <div className="flex items-center gap-2">
+              <Select value={a.agentId ?? ""} onValueChange={(agentId) => patchA({ agentId })}>
+                <SelectTrigger className="h-9 flex-1 text-sm"><SelectValue placeholder="Pick a voice agent" /></SelectTrigger>
+                <SelectContent>
+                  {voiceAgentOptions().map((x) => (
+                    <SelectItem key={x.id} value={x.id} className="text-sm">
+                      <span className="flex items-center gap-2"><BotIcon className="h-3.5 w-3.5 text-ai" />{x.name}{x.status !== "live" && <span className="text-[11px] capitalize text-muted-foreground">({x.status})</span>}</span>
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              {agent && <Button asChild variant="outline" size="sm" className="h-9 gap-1.5 text-xs"><Link to="/agents/$id" params={{ id: agent.id }}>Open <ExternalLink className="h-3 w-3" /></Link></Button>}
+              <PhaseTag phase="now" />
+            </div>
+          </Field>
+
+          <div className="rounded-xl border border-border p-3">
+            <div className="flex items-center justify-between gap-2">
+              <p className="flex items-center gap-1.5 text-[12.5px] font-medium"><Users className="h-3.5 w-3.5 text-muted-foreground" /> Your team answers first</p>
+              <PhaseTag phase="next" />
+            </div>
+            <p className="mt-0.5 text-[11.5px] text-muted-foreground">Ring your team's phone first. If nobody picks up, the agent answers.</p>
+            {transfer ? (
+              <div className="mt-3 space-y-3">
+                <Segmented<NumberAnswer["teamFirst"]>
+                  value={a.teamFirst}
+                  onChange={(teamFirst) => patchA({ teamFirst })}
+                  options={[{ value: "never", label: "Never" }, { value: "hours", label: "In open hours" }, { value: "always", label: "Always" }]}
+                />
+                {a.teamFirst !== "never" && (
+                  <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
+                    Ring <Input value={a.teamNumber ?? ""} onChange={(e) => patchA({ teamNumber: e.target.value })} placeholder="+91 22 6140 9000" className="h-8 w-44 font-mono text-sm" />
+                    for <Input type="number" min={10} max={60} value={a.ringSec} onChange={(e) => patchA({ ringSec: e.target.valueAsNumber })} className="h-8 w-16 text-sm tabular-nums" /> seconds
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="mt-2 text-[11.5px] text-warning">Not available on {conn ? connectionSummary(conn) : "this connection"}: it can't hand calls to a person.</p>
+            )}
+          </div>
+
+          <div className="space-y-3">
+            <div className="flex items-center gap-2"><p className="text-[12.5px] font-medium">Open hours</p><PhaseTag phase="next" /></div>
+            <Segmented<NumberAnswer["hours"]> value={a.hours} onChange={(hours) => patchA({ hours })} options={[{ value: "always", label: "24x7" }, { value: "custom", label: "Set hours" }]} />
+            {a.hours === "custom" && (
+              <div className="space-y-3 rounded-lg border border-border bg-secondary/20 p-3">
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAYS.map((day) => {
+                    const on = a.days.includes(day.id);
+                    return (
+                      <button key={day.id} type="button" aria-pressed={on} onClick={() => patchA({ days: on ? a.days.filter((x) => x !== day.id) : [...a.days, day.id] })}
+                        className={cn("h-8 w-11 rounded-md border text-[12px] font-medium", on ? "border-foreground bg-foreground text-background" : "border-border bg-background text-muted-foreground")}>
+                        {day.short}
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+                  <Input type="time" value={a.open} onChange={(e) => patchA({ open: e.target.value })} className="h-9 w-32 text-sm" aria-label="Opens at" /> to
+                  <Input type="time" value={a.close} onChange={(e) => patchA({ close: e.target.value })} className="h-9 w-32 text-sm" aria-label="Closes at" />
+                  <span className="text-[11.5px]">IST</span>
+                </div>
+                <Field label="Outside open hours">
+                  <Select value={a.outside} onValueChange={(v) => patchA({ outside: v as OutsideHours })}>
+                    <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+                    <SelectContent>{(Object.keys(OUTSIDE_LABEL) as OutsideHours[]).map((k) => <SelectItem key={k} value={k} className="text-sm">{OUTSIDE_LABEL[k]}</SelectItem>)}</SelectContent>
+                  </Select>
+                  {a.outside === "message" && <Textarea value={a.outsideMessage} onChange={(e) => patchA({ outsideMessage: e.target.value })} rows={2} className="mt-2 text-sm" />}
+                  {a.outside === "forward" && <Input value={a.forwardTo ?? ""} onChange={(e) => patchA({ forwardTo: e.target.value })} placeholder="+91 22 6140 9000" className="mt-2 h-9 font-mono text-sm" />}
+                </Field>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {a.mode === "flow" && (
+        <Field label="Call flow" hint="Menus, open hours, digit checks and transfers. Build and test flows in Inbound.">
+          <div className="flex items-center gap-2">
+            <Select value={a.flowId ?? ""} onValueChange={(flowId) => patchA({ flowId })}>
+              <SelectTrigger className="h-9 flex-1 text-sm"><SelectValue placeholder="Pick a call flow" /></SelectTrigger>
+              <SelectContent>{flows.map((f) => <SelectItem key={f.id} value={f.id} className="text-sm">{f.name}{f.status === "draft" ? " (draft)" : ""}</SelectItem>)}</SelectContent>
+            </Select>
+            {flow && <Button asChild variant="outline" size="sm" className="h-9 gap-1.5 text-xs"><Link to="/inbound/$id" params={{ id: flow.id }}>Open <ExternalLink className="h-3 w-3" /></Link></Button>}
+            <PhaseTag phase="end" />
+          </div>
+          {flow?.status === "draft" && <p className="mt-1.5 text-[11.5px] text-warning">This flow is a draft. Publish it so the number starts using it.</p>}
+        </Field>
+      )}
+
+      {a.mode === "forward" && (
+        <Field label="Forward every call to" hint="A person's phone or your team's line. No agent is involved.">
+          <div className="flex items-center gap-2">
+            <Input value={a.forwardTo ?? ""} onChange={(e) => patchA({ forwardTo: e.target.value })} placeholder="+91 22 6140 9000" className="h-9 font-mono text-sm" />
+            <PhaseTag phase="next" />
+          </div>
+        </Field>
+      )}
+
+      {a.mode === "none" && <Note icon={Info}>Calls to this number aren't answered. Pick an agent or a call flow.</Note>}
+
+      <div className={cn("rounded-xl border p-3", a.backup ? "border-warning/40 bg-warning/5" : "border-border")}>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0">
+            <p className="flex items-center gap-1.5 text-[12.5px] font-medium"><ShieldAlert className="h-3.5 w-3.5 text-muted-foreground" /> Backup mode <PhaseTag phase="next" /></p>
+            <p className="mt-0.5 text-[11.5px] text-muted-foreground">If something goes wrong, send every call straight to a backup number, skipping the agent and flow.</p>
+          </div>
+          <button type="button" role="switch" aria-checked={a.backup} onClick={() => patchA({ backup: !a.backup })}
+            className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors", a.backup ? "bg-warning" : "bg-muted-foreground/30")}>
+            <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all", a.backup ? "left-[18px]" : "left-0.5")} />
+          </button>
+        </div>
+        {a.backup && <Input value={a.backupNumber ?? ""} onChange={(e) => patchA({ backupNumber: e.target.value })} placeholder="+91 22 6140 9000" className="mt-3 h-9 font-mono text-sm" />}
       </div>
-      <Note icon={Info}>
-        Your IVR decides which calls come here, and when. For example, send calls only in business hours, and keep the rest on your own menu.
-      </Note>
+
+      {conn?.kind === "private_sip" && (
+        <div className="space-y-3">
+          <CopyBox label="Your SBC sends" value={diversionHeader(n, conn)} hint="On every call for this number. Pi Commerce reads the dialed number from Diversion." />
+          <Note icon={Info}>On this private trunk, calls Pi Commerce can't take are rejected before answering and your IVR sends them to {conn.failover.label} ({conn.failover.target}).</Note>
+        </div>
+      )}
     </Block>
   );
 }
 
+/* ------------------------------ Outgoing ------------------------------ */
+
 function OutgoingBlock({ n }: { n: VoiceNumber }) {
+  const pools = usePools();
   const callers = agentsCallingFrom(n.id);
   return (
     <Block title="Outgoing calls" icon={PhoneOutgoing}>
       <div className="grid grid-cols-2 gap-3">
-        <Readout label="Caller ID your dialer shows" value={n.e164} mono />
+        <Readout label="Caller ID customers see" value={n.e164} mono />
         <div className="rounded-lg border border-border bg-card px-3 py-2.5">
-          <p className="text-[11px] text-muted-foreground">Caller ID reputation</p>
-          <div className="mt-1">
-            <HealthBadge
-              tone={n.reputation === "good" ? "good" : n.reputation === "at_risk" ? "warn" : "bad"}
-              label={REPUTATION_LABEL[n.reputation]}
-            />
-          </div>
+          <p className="text-[11px] text-muted-foreground">Spam reputation</p>
+          <div className="mt-1"><HealthBadge tone={n.reputation === "good" ? "good" : n.reputation === "at_risk" ? "warn" : "bad"} label={REPUTATION_LABEL[n.reputation]} /></div>
         </div>
       </div>
-      <p className="text-[11.5px] text-muted-foreground">
-        Your dialer calls customers from this number. When one answers, it connects them to Pi Commerce with the call's reference in the User-to-User header.
-      </p>
+      <div>
+        <div className="mb-1.5 flex items-center gap-2"><p className="text-[12px] font-medium">Pools</p><PhaseTag phase="end" /></div>
+        <div className="flex flex-wrap gap-1.5">
+          {pools.map((p) => {
+            const on = p.numberIds.includes(n.id);
+            return (
+              <button key={p.id} type="button" onClick={() => { savePool({ ...p, numberIds: on ? p.numberIds.filter((x) => x !== n.id) : [...p.numberIds, n.id] }); toast.success(on ? `Removed from ${p.name}` : `Added to ${p.name}`); }}
+                className={cn("rounded-full border px-2.5 py-1 text-[12px]", on ? "border-foreground/40 bg-accent font-medium" : "border-dashed border-border text-muted-foreground hover:text-foreground")}>
+                {on ? "✓ " : "+ "}{p.name}
+              </button>
+            );
+          })}
+        </div>
+        <p className="mt-1.5 text-[11.5px] text-muted-foreground">Campaigns dialing from a pool take turns between its numbers and skip any flagged as spam.</p>
+      </div>
       <div>
         <p className="mb-1.5 text-[12px] font-medium">Agents calling from this number</p>
-        {callers.length === 0 ? (
-          <p className="text-[12px] text-muted-foreground">No voice agent uses this number as its caller ID yet.</p>
-        ) : (
+        {callers.length === 0 ? <p className="text-[12px] text-muted-foreground">None yet.</p> : (
           <div className="flex flex-wrap gap-1.5">
-            {callers.map((a) => (
-              <Link
-                key={a.id}
-                to="/agents/$id"
-                params={{ id: a.id }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-2.5 py-1 text-[12px] font-medium text-foreground hover:bg-accent"
-              >
-                <BotIcon className="h-3.5 w-3.5 text-ai" /> {a.name}
-                {a.status !== "live" && <span className="text-[11px] capitalize text-muted-foreground">({a.status})</span>}
+            {callers.map((x) => (
+              <Link key={x.id} to="/agents/$id" params={{ id: x.id }} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-secondary px-2.5 py-1 text-[12px] font-medium hover:bg-accent">
+                <BotIcon className="h-3.5 w-3.5 text-ai" /> {x.name}
               </Link>
             ))}
           </div>
@@ -269,6 +397,8 @@ function OutgoingBlock({ n }: { n: VoiceNumber }) {
   );
 }
 
+/* ------------------------------ Usage ------------------------------ */
+
 function UsageBlock({ n }: { n: VoiceNumber }) {
   const s = n.stats;
   const max = Math.max(1, ...s.daily);
@@ -277,24 +407,16 @@ function UsageBlock({ n }: { n: VoiceNumber }) {
       <div className="rounded-lg border border-border bg-card p-4">
         <div className="flex h-16 items-end gap-1.5" aria-label="Calls per day, last 7 days">
           {s.daily.map((v, i) => (
-            <div key={i} className="flex flex-1 flex-col items-center gap-1">
-              <div
-                className="w-full rounded-sm bg-foreground/70"
-                style={{ height: `${Math.max(2, Math.round((v / max) * 52))}px` }}
-                title={`${v.toLocaleString()} calls`}
-              />
-            </div>
+            <div key={i} className="flex flex-1 flex-col items-center"><div className="w-full rounded-sm bg-foreground/70" style={{ height: `${Math.max(2, Math.round((v / max) * 52))}px` }} title={`${v.toLocaleString()} calls`} /></div>
           ))}
         </div>
-        <div className="mt-1 flex justify-between text-[10px] text-muted-foreground">
-          <span>7 days ago</span><span>Today</span>
-        </div>
+        <div className="mt-1 flex justify-between text-[10px] text-muted-foreground"><span>7 days ago</span><span>Today</span></div>
         <dl className="mt-4 grid grid-cols-3 gap-x-4 gap-y-3 text-[12px]">
           {takesIncoming(n) && (
             <>
               <Metric label="Incoming" value={s.inbound.toLocaleString()} />
-              <Metric label="Answered by agent" value={pct(answerRate(s))} />
-              <Metric label="Failed over" value={s.failedOver.toLocaleString()} />
+              <Metric label="Handled without a person" value={pct(answerRate(s))} />
+              <Metric label="To a person or fallback" value={s.failedOver.toLocaleString()} />
             </>
           )}
           {makesOutgoing(n) && <Metric label="Outgoing connected" value={s.outbound.toLocaleString()} />}
@@ -305,34 +427,41 @@ function UsageBlock({ n }: { n: VoiceNumber }) {
   );
 }
 
-function TrunkBlock({ conn, onOpen }: { conn: VoiceConnection; onOpen: () => void }) {
+/* ------------------------------ Source ------------------------------ */
+
+function SourceBlock({ n, conn, onOpen }: { n: VoiceNumber; conn?: VoiceConnection; onOpen: () => void }) {
+  if (!conn) return null;
   return (
-    <Block title="Trunk" icon={Server}>
-      <button
-        type="button"
-        onClick={onOpen}
-        className="flex w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-accent/40"
-      >
-        <ConnectionMark kind={conn.kind} />
+    <Block title="Where it comes from">
+      <button type="button" onClick={onOpen} className="flex w-full items-center gap-3 rounded-lg border border-border bg-card px-3 py-2.5 text-left transition-colors hover:bg-accent/40">
+        <ConnectionMark conn={conn} />
         <div className="min-w-0 flex-1">
           <p className="truncate text-[13px] font-medium">{conn.name}</p>
           <p className="truncate text-[11.5px] text-muted-foreground">{connectionSummary(conn)}</p>
         </div>
-        <ConnectionStatusBadge c={conn} />
         <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />
       </button>
-      {conn.platform?.sipIp && conn.platform.dnis && (
-        <CopyBox label="Your SBC sends calls to" value={`sip:${conn.platform.dnis}@${conn.platform.sipIp}:5061`} hint="SIP over UDP, from your allowlisted SBC IPs on port 5060." />
+      {n.rental && (
+        <div className="grid grid-cols-2 gap-3">
+          <Readout label="Monthly rent" value={`${formatInr(n.rental.amountInr)} on your Pi Commerce invoice`} wrap />
+          <Readout label="Renews on" value={`${n.rental.renewsOn} (${RENEWAL_GRACE_DAYS}-day grace if it fails)`} wrap />
+        </div>
+      )}
+      {n.forwardedFrom && (
+        <Note icon={PhoneForwarded}>Calls to {n.forwardedFrom} are forwarded here. To stop, cancel forwarding on that phone (##002# on Airtel, Vi and BSNL; *402 on Jio).</Note>
+      )}
+      {conn.kind === "provider" && conn.account && (
+        <p className="text-[11.5px] text-muted-foreground">
+          The number stays in your {PROVIDERS[conn.account.provider].name} account, which bills it and its minutes. {conn.account.setupDone ? "Its calls point at Pi Commerce." : "Finish the setup steps on the connection so its calls reach Pi Commerce."}
+        </p>
+      )}
+      {conn.kind === "private_sip" && conn.platform?.sipIp && (
+        <CopyBox label="Your SBC sends calls to" value={`sip:${conn.platform.dnis}@${conn.platform.sipIp}:5061`} />
       )}
     </Block>
   );
 }
 
 function Metric({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-[11px] text-muted-foreground">{label}</dt>
-      <dd className="mt-0.5 text-[13px] font-semibold tabular-nums">{value}</dd>
-    </div>
-  );
+  return <div><dt className="text-[11px] text-muted-foreground">{label}</dt><dd className="mt-0.5 text-[13px] font-semibold tabular-nums">{value}</dd></div>;
 }

@@ -16,6 +16,7 @@ import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as PiStudioRouteImport } from './routes/pi-studio'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
+import { Route as InboundRouteImport } from './routes/inbound'
 import { Route as DeveloperRouteImport } from './routes/developer'
 import { Route as ChannelsRouteImport } from './routes/channels'
 import { Route as CampaignsRouteImport } from './routes/campaigns'
@@ -26,10 +27,12 @@ import { Route as AgentsRouteImport } from './routes/agents'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as IntegrationsIndexRouteImport } from './routes/integrations.index'
 import { Route as InboxIndexRouteImport } from './routes/inbox.index'
+import { Route as InboundIndexRouteImport } from './routes/inbound.index'
 import { Route as ChannelsIndexRouteImport } from './routes/channels.index'
 import { Route as CampaignsIndexRouteImport } from './routes/campaigns.index'
 import { Route as AgentsIndexRouteImport } from './routes/agents.index'
 import { Route as InboxIdRouteImport } from './routes/inbox.$id'
+import { Route as InboundIdRouteImport } from './routes/inbound.$id'
 import { Route as ChannelsWhatsappRouteImport } from './routes/channels.whatsapp'
 import { Route as ChannelsVoiceRouteImport } from './routes/channels.voice'
 import { Route as ChannelsSmsRouteImport } from './routes/channels.sms'
@@ -74,6 +77,11 @@ const PiStudioRoute = PiStudioRouteImport.update({
 const IntegrationsRoute = IntegrationsRouteImport.update({
   id: '/integrations',
   path: '/integrations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const InboundRoute = InboundRouteImport.update({
+  id: '/inbound',
+  path: '/inbound',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeveloperRoute = DeveloperRouteImport.update({
@@ -126,6 +134,11 @@ const InboxIndexRoute = InboxIndexRouteImport.update({
   path: '/inbox/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const InboundIndexRoute = InboundIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => InboundRoute,
+} as any)
 const ChannelsIndexRoute = ChannelsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -145,6 +158,11 @@ const InboxIdRoute = InboxIdRouteImport.update({
   id: '/inbox/$id',
   path: '/inbox/$id',
   getParentRoute: () => rootRouteImport,
+} as any)
+const InboundIdRoute = InboundIdRouteImport.update({
+  id: '/$id',
+  path: '/$id',
+  getParentRoute: () => InboundRoute,
 } as any)
 const ChannelsWhatsappRoute = ChannelsWhatsappRouteImport.update({
   id: '/whatsapp',
@@ -207,6 +225,7 @@ export interface FileRoutesByFullPath {
   '/campaigns': typeof CampaignsRouteWithChildren
   '/channels': typeof ChannelsRouteWithChildren
   '/developer': typeof DeveloperRoute
+  '/inbound': typeof InboundRouteWithChildren
   '/integrations': typeof IntegrationsRouteWithChildren
   '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
@@ -221,10 +240,12 @@ export interface FileRoutesByFullPath {
   '/channels/sms': typeof ChannelsSmsRoute
   '/channels/voice': typeof ChannelsVoiceRoute
   '/channels/whatsapp': typeof ChannelsWhatsappRoute
+  '/inbound/$id': typeof InboundIdRoute
   '/inbox/$id': typeof InboxIdRoute
   '/agents/': typeof AgentsIndexRoute
   '/campaigns/': typeof CampaignsIndexRoute
   '/channels/': typeof ChannelsIndexRoute
+  '/inbound/': typeof InboundIndexRoute
   '/inbox/': typeof InboxIndexRoute
   '/integrations/': typeof IntegrationsIndexRoute
   '/agents/tools/new': typeof AgentsToolsNewRoute
@@ -250,10 +271,12 @@ export interface FileRoutesByTo {
   '/channels/sms': typeof ChannelsSmsRoute
   '/channels/voice': typeof ChannelsVoiceRoute
   '/channels/whatsapp': typeof ChannelsWhatsappRoute
+  '/inbound/$id': typeof InboundIdRoute
   '/inbox/$id': typeof InboxIdRoute
   '/agents': typeof AgentsIndexRoute
   '/campaigns': typeof CampaignsIndexRoute
   '/channels': typeof ChannelsIndexRoute
+  '/inbound': typeof InboundIndexRoute
   '/inbox': typeof InboxIndexRoute
   '/integrations': typeof IntegrationsIndexRoute
   '/agents/tools/new': typeof AgentsToolsNewRoute
@@ -270,6 +293,7 @@ export interface FileRoutesById {
   '/campaigns': typeof CampaignsRouteWithChildren
   '/channels': typeof ChannelsRouteWithChildren
   '/developer': typeof DeveloperRoute
+  '/inbound': typeof InboundRouteWithChildren
   '/integrations': typeof IntegrationsRouteWithChildren
   '/pi-studio': typeof PiStudioRoute
   '/reports': typeof ReportsRoute
@@ -284,10 +308,12 @@ export interface FileRoutesById {
   '/channels/sms': typeof ChannelsSmsRoute
   '/channels/voice': typeof ChannelsVoiceRoute
   '/channels/whatsapp': typeof ChannelsWhatsappRoute
+  '/inbound/$id': typeof InboundIdRoute
   '/inbox/$id': typeof InboxIdRoute
   '/agents/': typeof AgentsIndexRoute
   '/campaigns/': typeof CampaignsIndexRoute
   '/channels/': typeof ChannelsIndexRoute
+  '/inbound/': typeof InboundIndexRoute
   '/inbox/': typeof InboxIndexRoute
   '/integrations/': typeof IntegrationsIndexRoute
   '/agents/tools/new': typeof AgentsToolsNewRoute
@@ -305,6 +331,7 @@ export interface FileRouteTypes {
     | '/campaigns'
     | '/channels'
     | '/developer'
+    | '/inbound'
     | '/integrations'
     | '/pi-studio'
     | '/reports'
@@ -319,10 +346,12 @@ export interface FileRouteTypes {
     | '/channels/sms'
     | '/channels/voice'
     | '/channels/whatsapp'
+    | '/inbound/$id'
     | '/inbox/$id'
     | '/agents/'
     | '/campaigns/'
     | '/channels/'
+    | '/inbound/'
     | '/inbox/'
     | '/integrations/'
     | '/agents/tools/new'
@@ -348,10 +377,12 @@ export interface FileRouteTypes {
     | '/channels/sms'
     | '/channels/voice'
     | '/channels/whatsapp'
+    | '/inbound/$id'
     | '/inbox/$id'
     | '/agents'
     | '/campaigns'
     | '/channels'
+    | '/inbound'
     | '/inbox'
     | '/integrations'
     | '/agents/tools/new'
@@ -367,6 +398,7 @@ export interface FileRouteTypes {
     | '/campaigns'
     | '/channels'
     | '/developer'
+    | '/inbound'
     | '/integrations'
     | '/pi-studio'
     | '/reports'
@@ -381,10 +413,12 @@ export interface FileRouteTypes {
     | '/channels/sms'
     | '/channels/voice'
     | '/channels/whatsapp'
+    | '/inbound/$id'
     | '/inbox/$id'
     | '/agents/'
     | '/campaigns/'
     | '/channels/'
+    | '/inbound/'
     | '/inbox/'
     | '/integrations/'
     | '/agents/tools/new'
@@ -401,6 +435,7 @@ export interface RootRouteChildren {
   CampaignsRoute: typeof CampaignsRouteWithChildren
   ChannelsRoute: typeof ChannelsRouteWithChildren
   DeveloperRoute: typeof DeveloperRoute
+  InboundRoute: typeof InboundRouteWithChildren
   IntegrationsRoute: typeof IntegrationsRouteWithChildren
   PiStudioRoute: typeof PiStudioRoute
   ReportsRoute: typeof ReportsRoute
@@ -461,6 +496,13 @@ declare module '@tanstack/react-router' {
       path: '/integrations'
       fullPath: '/integrations'
       preLoaderRoute: typeof IntegrationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/inbound': {
+      id: '/inbound'
+      path: '/inbound'
+      fullPath: '/inbound'
+      preLoaderRoute: typeof InboundRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/developer': {
@@ -533,6 +575,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof InboxIndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/inbound/': {
+      id: '/inbound/'
+      path: '/'
+      fullPath: '/inbound/'
+      preLoaderRoute: typeof InboundIndexRouteImport
+      parentRoute: typeof InboundRoute
+    }
     '/channels/': {
       id: '/channels/'
       path: '/'
@@ -560,6 +609,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/inbox/$id'
       preLoaderRoute: typeof InboxIdRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/inbound/$id': {
+      id: '/inbound/$id'
+      path: '/$id'
+      fullPath: '/inbound/$id'
+      preLoaderRoute: typeof InboundIdRouteImport
+      parentRoute: typeof InboundRoute
     }
     '/channels/whatsapp': {
       id: '/channels/whatsapp'
@@ -689,6 +745,19 @@ const ChannelsRouteWithChildren = ChannelsRoute._addFileChildren(
   ChannelsRouteChildren,
 )
 
+interface InboundRouteChildren {
+  InboundIdRoute: typeof InboundIdRoute
+  InboundIndexRoute: typeof InboundIndexRoute
+}
+
+const InboundRouteChildren: InboundRouteChildren = {
+  InboundIdRoute: InboundIdRoute,
+  InboundIndexRoute: InboundIndexRoute,
+}
+
+const InboundRouteWithChildren =
+  InboundRoute._addFileChildren(InboundRouteChildren)
+
 interface IntegrationsRouteChildren {
   IntegrationsIndexRoute: typeof IntegrationsIndexRoute
 }
@@ -710,6 +779,7 @@ const rootRouteChildren: RootRouteChildren = {
   CampaignsRoute: CampaignsRouteWithChildren,
   ChannelsRoute: ChannelsRouteWithChildren,
   DeveloperRoute: DeveloperRoute,
+  InboundRoute: InboundRouteWithChildren,
   IntegrationsRoute: IntegrationsRouteWithChildren,
   PiStudioRoute: PiStudioRoute,
   ReportsRoute: ReportsRoute,

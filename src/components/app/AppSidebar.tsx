@@ -25,7 +25,7 @@ const audienceItems: NavItem[] = [
 
 const engageItems: NavItem[] = [
   { to: "/broadcasts", label: "Broadcasts", icon: Send, caption: "send", captionIcon: ArrowRight },
-  { label: "Inbound", icon: ArrowDownLeft, caption: "receive", captionIcon: ArrowLeft },
+  { to: "/inbound", label: "Inbound", icon: ArrowDownLeft, caption: "receive", captionIcon: ArrowLeft },
   { to: "/campaigns", label: "Journeys", icon: Workflow, caption: "automate", captionIcon: RotateCw },
 ];
 
