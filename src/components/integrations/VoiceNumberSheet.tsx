@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
-  NUMBER_TYPE_LABEL, OUTSIDE_LABEL, PROVIDERS, RENEWAL_GRACE_DAYS, REPUTATION_LABEL, WEEKDAYS, agentById, agentsCallingFrom, answerRate,
+  NUMBER_TYPE_LABEL, OUTSIDE_LABEL, RENEWAL_GRACE_DAYS, REPUTATION_LABEL, WEEKDAYS, agentById, agentsCallingFrom, answerRate,
   capabilities, compactE164, connectionSummary, formatInr, healthIssues, makesOutgoing, pct, sourceLabel, takesIncoming, voiceAgentOptions,
   type AnswerMode, type NumberAnswer, type OutsideHours, type VoiceConnection, type VoiceNumber, type VoiceNumberUse,
 } from "@/lib/voice-numbers";
@@ -447,13 +447,8 @@ function SourceBlock({ n, conn, onOpen }: { n: VoiceNumber; conn?: VoiceConnecti
           <Readout label="Renews on" value={`${n.rental.renewsOn} (${RENEWAL_GRACE_DAYS}-day grace if it fails)`} wrap />
         </div>
       )}
-      {n.forwardedFrom && (
-        <Note icon={PhoneForwarded}>Calls to {n.forwardedFrom} are forwarded here. To stop, cancel forwarding on that phone (##002# on Airtel, Vi and BSNL; *402 on Jio).</Note>
-      )}
-      {conn.kind === "provider" && conn.account && (
-        <p className="text-[11.5px] text-muted-foreground">
-          The number stays in your {PROVIDERS[conn.account.provider].name} account, which bills it and its minutes. {conn.account.setupDone ? "Its calls point at Pi Commerce." : "Finish the setup steps on the connection so its calls reach Pi Commerce."}
-        </p>
+      {conn.kind === "sip" && conn.trunk && (
+        <p className="text-[11.5px] text-muted-foreground">The number stays with {conn.trunk.carrier}, which bills it and its minutes. Pi Commerce charges for agent minutes only.</p>
       )}
       {conn.kind === "private_sip" && conn.platform?.sipIp && (
         <CopyBox label="Your SBC sends calls to" value={`sip:${conn.platform.dnis}@${conn.platform.sipIp}:5061`} />

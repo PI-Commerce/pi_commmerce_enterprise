@@ -105,7 +105,7 @@ export function VoiceTestDialog({ open, numberId, onOpenChange }: {
           {how === "dial_in" && n && (
             <div className="rounded-xl border border-border p-4 text-center">
               <p className="text-[11.5px] text-muted-foreground">Call this number from any phone</p>
-              <p className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{n.forwardedFrom ?? n.e164}</p>
+              <p className="mt-1 font-mono text-[20px] font-semibold tabular-nums">{n.e164}</p>
             </div>
           )}
 

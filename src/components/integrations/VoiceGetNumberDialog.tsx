@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
-  AlertTriangle, ArrowRight, Bot as BotIcon, Check, CheckCircle2, ChevronLeft, Clock, Code2, FileUp, Info, Loader2, PhoneForwarded,
-  PhoneIncoming, PhoneOutgoing, Search, Server, ShieldCheck, Sparkles, Store, Users, Workflow,
+  ArrowRight, Bot as BotIcon, Check, CheckCircle2, ChevronLeft, Clock, FileUp, Info, Loader2, Network, PhoneIncoming, PhoneOutgoing,
+  Search, ShieldCheck, Smartphone, Store, Workflow,
 } from "lucide-react";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -10,19 +10,18 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
-  EMPTY_STATS, KYC_DOCUMENTS, KYC_ENTITY_LABEL, PI_CONNECTION, PROVIDERS, PROVIDER_IDS, PROVIDER_INVENTORY, RENEWAL_GRACE_DAYS,
-  RENT_REGIONS, RENT_TYPES, agentById, daysFromToday, defaultAnswer, formatIndianNumber, formatInr, phoneDigits, rentType,
-  voiceAgentOptions,
-  type KycEntity, type ProviderId, type VoiceConnection, type VoiceNumber, type VoiceNumberType,
+  EMPTY_STATS, KYC_DOCUMENTS, KYC_ENTITY_LABEL, PI_CONNECTION, RENEWAL_GRACE_DAYS, RENT_REGIONS, RENT_TYPES, agentById, daysFromToday,
+  defaultAnswer, formatInr, phoneDigits, rentType, voiceAgentOptions,
+  type KycEntity, type VoiceNumberType,
 } from "@/lib/voice-numbers";
 import { FLOW_TEMPLATES, newId } from "@/lib/voice-flows";
 import {
-  addRequest, addVoiceConnection, addVoiceNumbers, saveFlow, submitKyc, updateVoiceNumber, useFlows, useKyc, usePools, useVoiceConnections,
-  useVoiceNumbers, savePool,
+  addRequest, addVoiceNumbers, saveFlow, submitKyc, updateVoiceNumber, useFlows, useKyc, usePools, useVoiceNumbers, savePool,
 } from "@/lib/voice-store";
-import { CheckRow, CopyBox, Field, Note, PhaseTag, ProviderMark, Segmented } from "@/components/integrations/VoiceParts";
+import { CheckRow, Field, Note, PhaseTag } from "@/components/integrations/VoiceParts";
 
-export type GetNumberPath = "rent" | "provider" | "forward";
+/** How the dialog was opened: straight into renting, or at the choice. */
+export type GetNumberPath = "rent";
 type Kind = GetNumberPath | "choose";
 
 const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
@@ -66,93 +65,44 @@ function catalogue(type: VoiceNumberType, cityCode: string, query: string, taken
 }
 
 /* ------------------------------------------------------------------ */
-/* Forwarding codes                                                    */
-/* ------------------------------------------------------------------ */
-
-type Carrier = "jio" | "airtel" | "vi" | "bsnl" | "office";
-type FwdMode = "all" | "unanswered" | "off";
-
-const CARRIER_LABEL: Record<Carrier, string> = {
-  jio: "Jio", airtel: "Airtel", vi: "Vi", bsnl: "BSNL", office: "Office landline or IVR",
-};
-
-const MODE_LABEL: Record<FwdMode, string> = {
-  all: "Every call",
-  unanswered: "When unanswered or busy",
-  off: "When the phone is off or unreachable",
-};
-
-/** Codes to dial from the phone being forwarded. Jio uses its own codes; the others use the standard GSM codes. */
-function forwardCodes(carrier: Carrier, mode: FwdMode, to: string): string[] {
-  const d = phoneDigits(to).replace(/^91/, "");
-  const national = `0${d}`;
-  if (carrier === "jio") {
-    if (mode === "all") return [`*401*${d}`];
-    if (mode === "unanswered") return [`*403*${d}`, `*405*${d}`];
-    return [`*409*${d}`];
-  }
-  if (mode === "all") return [`**21*${national}#`];
-  if (mode === "unanswered") return [`**61*${national}#`, `**67*${national}#`];
-  return [`**62*${national}#`];
-}
-
-const cancelCode = (c: Carrier) => (c === "jio" ? "*402 (and *404, *406, *410 for the other kinds)" : "##002#");
-
-/* ------------------------------------------------------------------ */
 /* Dialog                                                              */
 /* ------------------------------------------------------------------ */
 
-type RentStep = "kyc" | "pick" | "answer" | "done";
-type ProviderStep = "provider" | "account" | "numbers" | "setup" | "answer" | "done";
-type ForwardStep = "kyc" | "yours" | "codes" | "answer" | "done";
+type Step = "kyc" | "pick" | "answer" | "done";
 
-const STEP_TITLE: Record<string, string> = {
+const STEP_TITLE: Record<Step, string> = {
   kyc: "Business KYC",
   pick: "Pick a number",
-  provider: "Pick your provider",
-  account: "Connect your account",
-  numbers: "Choose numbers",
-  setup: "Point calls at Pi Commerce",
-  yours: "Your existing number",
-  codes: "Turn on forwarding",
   answer: "Who answers calls",
   done: "Test it",
 };
 
 /**
- * Get a number, written for someone who has never set up telephony. Pick a
- * goal, and each path walks through only what it needs:
- *  - Get a new number: business KYC once, then pick a type, city and number.
- *  - Use a number from your provider: connect Exotel, Plivo, Vobiz, Twilio,
- *    Tata Smartflo, Knowlarity or Ozonetel, pick numbers, and point their
- *    calls at Pi Commerce (automatic, or a few guided steps).
- *  - Forward calls from a number you have: pick your carrier and when to
- *    forward, dial the code shown, and check it works.
- *  - Connect your phone system / Calls from your app: hand over to the
- *    connection setup (SIP trunk, private link, app calling).
- * Every path ends by choosing who answers (an AI agent or a call flow) and a
- * test call.
+ * Add a number, the way Sarvam and Bolna do it: two choices.
+ *  - Rent a number from Pi Commerce: business KYC once, pick a type, city and
+ *    number (140, 1600 and 1601 are requested from the telco), choose who
+ *    answers, then a test call.
+ *  - Bring your own telephony: keep your numbers and carrier, and connect
+ *    over a SIP trunk (internet or private link) or a WebSocket (your app,
+ *    website or softphone). This hands over to the connection setup.
  */
 export function VoiceGetNumberDialog({ open, onOpenChange, start, onOpenConnect, onOpenNumber, onTest }: {
   open: boolean;
   onOpenChange: (v: boolean) => void;
   start?: GetNumberPath;
-  onOpenConnect: (kind: "sip" | "private" | "app") => void;
+  onOpenConnect: (kind: "sip" | "app") => void;
   onOpenNumber: (id: string) => void;
   onTest: (numberId: string) => void;
 }) {
   const kyc = useKyc();
   const existing = useVoiceNumbers();
-  const connections = useVoiceConnections();
   const taken = useMemo(() => new Set(existing.map((n) => phoneDigits(n.e164))), [existing]);
 
   const [kind, setKind] = useState<Kind>("choose");
-  const [step, setStep] = useState<string>("choose");
+  const [step, setStep] = useState<Step>("pick");
   const [added, setAdded] = useState<string[]>([]);
-  /** KYC was needed when this path started, so it stays in the steps once done. */
+  /** KYC was needed when renting started, so it stays in the steps once done. */
   const [withKyc, setWithKyc] = useState(false);
-
-  // Rent
   const [rentT, setRentT] = useState<VoiceNumberType>("local");
   const [city, setCity] = useState("22");
   const [query, setQuery] = useState("");
@@ -160,60 +110,31 @@ export function VoiceGetNumberDialog({ open, onOpenChange, start, onOpenConnect,
   const [reqQty, setReqQty] = useState("1");
   const [reqFields, setReqFields] = useState<Record<string, string>>({});
 
-  // Provider
-  const [provider, setProvider] = useState<ProviderId>("exotel");
-  const [accountId, setAccountId] = useState<string | null>(null);
-  const [accName, setAccName] = useState("");
-  const [creds, setCreds] = useState<Record<string, string>>({});
-  const [checking, setChecking] = useState(false);
-  const [selected, setSelected] = useState<string[]>([]);
-  const [setupDone, setSetupDone] = useState(false);
-
-  // Forward
-  const [yourNumber, setYourNumber] = useState("");
-  const [carrier, setCarrier] = useState<Carrier>("airtel");
-  const [mode, setMode] = useState<FwdMode>("unanswered");
-  const [fwdNumber, setFwdNumber] = useState<string>("");
-  const [verifying, setVerifying] = useState<"idle" | "calling" | "ok">("idle");
-
   const reset = () => {
-    setKind("choose"); setStep("choose"); setAdded([]);
+    setKind("choose"); setStep("pick"); setAdded([]); setWithKyc(false);
     setRentT("local"); setCity("22"); setQuery(""); setPicked(null); setReqQty("1"); setReqFields({});
-    setProvider("exotel"); setAccountId(null); setAccName(""); setCreds({}); setChecking(false); setSelected([]); setSetupDone(false);
-    setYourNumber(""); setCarrier("airtel"); setMode("unanswered"); setFwdNumber(""); setVerifying("idle");
   };
-
   const close = (v: boolean) => { onOpenChange(v); if (!v) reset(); };
 
-  const steps: string[] = useMemo(() => {
-    const needKyc = withKyc;
-    if (kind === "rent") return [...(needKyc ? ["kyc"] : []), "pick", "answer", "done"] as RentStep[];
-    if (kind === "provider") return ["provider", "account", "numbers", ...(PROVIDERS[provider].autoSetup ? [] : ["setup"]), "answer", "done"] as ProviderStep[];
-    if (kind === "forward") return [...(needKyc ? ["kyc"] : []), "yours", "codes", "answer", "done"] as ForwardStep[];
-    return [];
-  }, [kind, withKyc, provider]);
+  const steps: Step[] = [...(withKyc ? (["kyc"] as Step[]) : []), "pick", "answer", "done"];
 
-  const go = (k: GetNumberPath) => {
-    setKind(k);
-    setWithKyc(k !== "provider" && kyc.status !== "verified");
-    const first = k === "provider" ? "provider" : kyc.status !== "verified" ? "kyc" : k === "rent" ? "pick" : "yours";
-    setStep(first);
+  const rentStart = () => {
+    setKind("rent");
+    const needKyc = kyc.status !== "verified";
+    setWithKyc(needKyc);
+    setStep(needKyc ? "kyc" : "pick");
   };
 
-  useEffect(() => { if (open && start) go(start); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open && start === "rent") rentStart(); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // KYC finishing moves the rent and forward paths on by themselves.
-  useEffect(() => {
-    if (step === "kyc" && kyc.status === "verified") setStep(kind === "rent" ? "pick" : "yours");
-  }, [kyc.status]); // eslint-disable-line react-hooks/exhaustive-deps
+  // KYC finishing moves on by itself.
+  useEffect(() => { if (step === "kyc" && kyc.status === "verified") setStep("pick"); }, [kyc.status]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const idx = steps.indexOf(step);
   const back = () => {
-    if (idx <= 0 || step === "done") { setKind("choose"); setStep("choose"); return; }
+    if (idx <= 0) { setKind("choose"); return; }
     setStep(steps[idx - 1]);
   };
-
-  /* ---------- actions ---------- */
 
   const rent = () => {
     if (!picked) { toast.error("Pick a number first"); return; }
@@ -240,97 +161,17 @@ export function VoiceGetNumberDialog({ open, onOpenChange, start, onOpenConnect,
     close(false);
   };
 
-  const myAccounts = connections.filter((c) => c.kind === "provider" && c.account?.provider === provider);
-  const account = connections.find((c) => c.id === accountId);
-
-  const connectAccount = () => {
-    const info = PROVIDERS[provider];
-    const missing = info.fields.find((f) => !f.options && !(creds[f.key] ?? "").trim());
-    if (missing) { toast.error("Check the details", { description: `Enter your ${info.name} ${missing.label}.` }); return; }
-    setChecking(true);
-    setTimeout(() => {
-      const id = newId("vc");
-      const conn: VoiceConnection = {
-        id, kind: "provider", name: accName.trim() || `${info.name} account`, createdOn: "Today", status: "live",
-        account: { provider, ref: maskRef(creds), setupDone: info.autoSetup },
-        peakConcurrency: 20, cps: 2, failover: { target: "", label: "" }, escalation: "platform_transfer",
-        gates: { network: "passed", routing: "passed", media: "passed", dtmf: "passed", teardown: "passed", failover: "passed" },
-      };
-      addVoiceConnection(conn);
-      setAccountId(id);
-      setChecking(false);
-      toast.success(`${info.name} connected`, { description: "Your keys work. Now pick the numbers to use." });
-      setStep("numbers");
-    }, 1100);
-  };
-
-  const importNumbers = () => {
-    if (!account || selected.length === 0) { toast.error("Pick at least one number"); return; }
-    const inv = PROVIDER_INVENTORY[provider] ?? [];
-    const list: VoiceNumber[] = inv.filter((n) => selected.includes(n.e164)).map((n, i) => {
-      const t = rentType(n.type);
-      return {
-        id: `${newId("pn")}${i}`, e164: n.e164, label: `${n.city === "India (national)" ? "Toll-free" : n.city} line`, type: n.type, city: n.city,
-        status: "activating", use: t.incoming && t.outgoing ? "both" : t.incoming ? "inbound" : "outbound",
-        connectionId: account.id, answer: defaultAnswer(), addedOn: "Today", reputation: "good", stats: EMPTY_STATS,
-      };
-    });
-    addVoiceNumbers(list);
-    setAdded(list.map((n) => n.id));
-    toast.success(list.length === 1 ? "Number added" : `${list.length} numbers added`, {
-      description: PROVIDERS[provider].autoSetup ? `We pointed ${list.length === 1 ? "it" : "them"} at Pi Commerce in ${PROVIDERS[provider].name}.` : "One more step: point their calls at Pi Commerce.",
-    });
-    setStep(PROVIDERS[provider].autoSetup ? "answer" : "setup");
-  };
-
-  const startForward = () => {
-    const mine = formatIndianNumber(yourNumber);
-    if (!mine) { toast.error("Check your number", { description: "Enter the mobile or landline you want to forward, like 98450 12090 or 080 4123 0099." }); return; }
-    if (taken.has(phoneDigits(mine))) { toast.error("Already in Pi Commerce", { description: "This number is already set up here." }); return; }
-    // Assign a Pi Commerce number for the calls to land on.
-    const r = seeded(`fwd:${phoneDigits(mine)}`);
-    setFwdNumber(`+91 80 6911 ${dg(r, 4)}`);
-    setVerifying("idle");
-    setStep("codes");
-  };
-
-  const verifyForward = () => {
-    setVerifying("calling");
-    setTimeout(() => {
-      setVerifying("ok");
-      const id = newId("pn");
-      addVoiceNumbers([{
-        id, e164: fwdNumber, label: `Forwarded from ${formatIndianNumber(yourNumber)}`, type: "local", city: "Bengaluru",
-        status: "activating", use: "inbound", connectionId: PI_CONNECTION, answer: defaultAnswer(),
-        forwardedFrom: formatIndianNumber(yourNumber), rental: { amountInr: 499, renewsOn: daysFromToday(30) },
-        addedOn: "Today", reputation: "good", stats: EMPTY_STATS,
-      }]);
-      setAdded([id]);
-    }, 1800);
-  };
-
-  const title = kind === "choose" ? "Get a number" : kind === "rent" ? "Get a new number" : kind === "provider" ? "Use a number from your provider" : "Forward calls from your number";
-
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="flex h-[min(720px,92vh)] max-w-4xl flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl sm:flex-row">
+      <DialogContent className={cn("flex flex-col gap-0 overflow-hidden p-0", kind === "choose" ? "max-w-2xl" : "h-[min(720px,92vh)] max-w-4xl sm:max-w-4xl sm:flex-row")}>
         {kind === "choose" ? (
-          <Choose
-            onPick={(p) => go(p)}
-            onConnect={(k) => { close(false); onOpenConnect(k); }}
-          />
+          <Choose onRent={rentStart} onConnect={(k) => { close(false); onOpenConnect(k); }} />
         ) : (
           <>
             <aside className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-secondary/20 px-4 py-3 sm:w-52 sm:flex-col sm:border-b-0 sm:border-r sm:px-3 sm:py-5">
-              <DialogTitle className="hidden px-2 pb-3 text-[13px] font-semibold sm:block">{title}</DialogTitle>
+              <DialogTitle className="hidden px-2 pb-3 text-[13px] font-semibold sm:block">Rent a number</DialogTitle>
               {steps.map((s, i) => (
-                <div
-                  key={s}
-                  className={cn(
-                    "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px]",
-                    s === step ? "bg-background font-medium text-foreground shadow-sm" : i < idx ? "text-foreground" : "text-muted-foreground",
-                  )}
-                >
+                <div key={s} className={cn("flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px]", s === step ? "bg-background font-medium text-foreground shadow-sm" : i < idx ? "text-foreground" : "text-muted-foreground")}>
                   <span className={cn("grid h-5 w-5 shrink-0 place-items-center rounded-full border text-[10px]", i < idx ? "border-success bg-success text-white" : s === step ? "border-foreground" : "border-border")}>
                     {i < idx ? <Check className="h-3 w-3" /> : i + 1}
                   </span>
@@ -347,12 +188,11 @@ export function VoiceGetNumberDialog({ open, onOpenChange, start, onOpenConnect,
                   </button>
                 )}
                 <p className="pr-8 text-[15px] font-semibold">{STEP_TITLE[step]}</p>
-                <DialogDescription className="sr-only">{title}</DialogDescription>
+                <DialogDescription className="sr-only">Rent a number from Pi Commerce</DialogDescription>
               </div>
 
               <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
                 {step === "kyc" && <KycStep />}
-
                 {step === "pick" && (
                   <PickStep
                     type={rentT} setType={(t) => { setRentT(t); setPicked(null); }}
@@ -363,165 +203,7 @@ export function VoiceGetNumberDialog({ open, onOpenChange, start, onOpenConnect,
                     qty={reqQty} setQty={setReqQty} fields={reqFields} setFields={setReqFields}
                   />
                 )}
-
-                {step === "provider" && (
-                  <div className="grid gap-2 sm:grid-cols-2">
-                    {PROVIDER_IDS.map((p) => {
-                      const info = PROVIDERS[p];
-                      const has = connections.some((c) => c.kind === "provider" && c.account?.provider === p);
-                      return (
-                        <button
-                          key={p}
-                          type="button"
-                          onClick={() => { setProvider(p); setAccountId(has ? connections.find((c) => c.account?.provider === p)!.id : null); setCreds({}); setAccName(""); setSelected([]); setStep("account"); }}
-                          className="flex items-center gap-3 rounded-xl border border-border px-3 py-3 text-left transition-colors hover:border-foreground/30 hover:bg-accent/40"
-                        >
-                          <ProviderMark provider={p} />
-                          <span className="min-w-0 flex-1">
-                            <span className="block text-[13px] font-medium">{info.name}</span>
-                            <span className="block text-[11.5px] text-muted-foreground">{info.blurb}</span>
-                          </span>
-                          {has ? <span className="rounded-full border border-success/30 bg-success/10 px-2 py-0.5 text-[10.5px] font-medium text-success">Connected</span>
-                            : info.autoSetup ? <span className="text-[10.5px] text-muted-foreground">Set up for you</span> : <span className="text-[10.5px] text-muted-foreground">A few steps</span>}
-                        </button>
-                      );
-                    })}
-                    <Note icon={Info}>
-                      Using Airtel, Jio or another carrier directly, or your own PBX? Go back and pick <span className="font-medium text-foreground">Connect your phone system</span>.
-                    </Note>
-                  </div>
-                )}
-
-                {step === "account" && (
-                  <div className="space-y-5">
-                    {myAccounts.length > 0 && (
-                      <Field label={`Your ${PROVIDERS[provider].name} accounts`}>
-                        <div className="space-y-2">
-                          {myAccounts.map((a) => (
-                            <CheckRow key={a.id} checked={accountId === a.id} onChange={() => setAccountId(a.id)} title={a.name} desc={a.account?.ref} />
-                          ))}
-                          <CheckRow checked={accountId === null} onChange={() => setAccountId(null)} title="Connect another account" />
-                        </div>
-                      </Field>
-                    )}
-                    {accountId === null && (
-                      <>
-                        <Field label="Name for this account" hint="Only shown in Pi Commerce.">
-                          <Input value={accName} onChange={(e) => setAccName(e.target.value)} placeholder={`e.g. ${PROVIDERS[provider].name} Mumbai`} className="h-9 text-sm" />
-                        </Field>
-                        {PROVIDERS[provider].fields.map((f) => (
-                          <Field key={f.key} label={f.label}>
-                            {f.options ? (
-                              <Select value={creds[f.key] ?? f.options[0]} onValueChange={(v) => setCreds({ ...creds, [f.key]: v })}>
-                                <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-                                <SelectContent>{f.options.map((o) => <SelectItem key={o} value={o} className="text-sm">{o}</SelectItem>)}</SelectContent>
-                              </Select>
-                            ) : (
-                              <Input
-                                type={f.secret ? "password" : "text"}
-                                value={creds[f.key] ?? ""}
-                                onChange={(e) => setCreds({ ...creds, [f.key]: e.target.value })}
-                                placeholder={f.placeholder}
-                                className="h-9 font-mono text-sm"
-                              />
-                            )}
-                          </Field>
-                        ))}
-                        <Note icon={Info}>
-                          <span className="font-medium text-foreground">Where to find these.</span> {PROVIDERS[provider].credsHelp} We check the keys before saving them, and store them encrypted.
-                        </Note>
-                      </>
-                    )}
-                  </div>
-                )}
-
-                {step === "numbers" && account && (
-                  <NumbersStep provider={provider} taken={taken} selected={selected} setSelected={setSelected} />
-                )}
-
-                {step === "setup" && (
-                  <div className="space-y-4">
-                    <p className="text-[12.5px] text-muted-foreground">
-                      {PROVIDERS[provider].name} doesn't let us change this for you, so do it once in your {PROVIDERS[provider].name} dashboard. It takes about 3 minutes.
-                    </p>
-                    <ol className="space-y-3">
-                      {PROVIDERS[provider].steps.map((st, i) => (
-                        <li key={i} className="rounded-lg border border-border bg-card p-3">
-                          <p className="text-[12.5px]"><span className="mr-1.5 font-semibold">{i + 1}.</span>{st.text}</p>
-                          {st.value && <div className="mt-2"><CopyBox value={st.value} /></div>}
-                        </li>
-                      ))}
-                    </ol>
-                    <CheckRow checked={setupDone} onChange={setSetupDone} title="I've done these steps" desc="We'll place a test call to check calls reach Pi Commerce." />
-                  </div>
-                )}
-
-                {step === "yours" && (
-                  <div className="space-y-5">
-                    <Field label="The number you want to forward" hint="Your business mobile, office landline or helpline.">
-                      <Input value={yourNumber} onChange={(e) => setYourNumber(e.target.value)} placeholder="98450 12090" className="h-9 font-mono text-sm" />
-                    </Field>
-                    <Field label="Who provides it">
-                      <div className="flex flex-wrap gap-2">
-                        {(Object.keys(CARRIER_LABEL) as Carrier[]).map((c) => (
-                          <button
-                            key={c}
-                            type="button"
-                            onClick={() => setCarrier(c)}
-                            className={cn("rounded-lg border px-3 py-1.5 text-[12.5px]", carrier === c ? "border-foreground/40 bg-accent font-medium" : "border-border text-muted-foreground hover:text-foreground")}
-                          >
-                            {CARRIER_LABEL[c]}
-                          </button>
-                        ))}
-                      </div>
-                    </Field>
-                    <Field label="Which calls should the agent get">
-                      <div className="space-y-2">
-                        <CheckRow checked={mode === "unanswered"} onChange={() => setMode("unanswered")} title={MODE_LABEL.unanswered} desc="Your team answers first. The agent picks up what they miss. Most popular." />
-                        <CheckRow checked={mode === "off"} onChange={() => setMode("off")} title={MODE_LABEL.off} desc="For after hours, when you switch the phone off." />
-                        <CheckRow checked={mode === "all"} onChange={() => setMode("all")} title={MODE_LABEL.all} desc="The agent answers everything." />
-                      </div>
-                    </Field>
-                    <Note icon={Info}>
-                      Forwarding brings calls in only: the agent can't call out as this number. Your carrier may charge for forwarded calls, and forwarding works within India.
-                    </Note>
-                  </div>
-                )}
-
-                {step === "codes" && (
-                  <div className="space-y-5">
-                    <div className="rounded-xl border border-border bg-card p-4">
-                      <p className="text-[11.5px] text-muted-foreground">Your Pi Commerce number (calls are forwarded here)</p>
-                      <p className="mt-1 font-mono text-[18px] font-semibold tabular-nums">{fwdNumber}</p>
-                      <p className="mt-1 text-[11.5px] text-muted-foreground">{formatInr(499)} a month on your Pi Commerce invoice. Renews monthly.</p>
-                    </div>
-                    {carrier === "office" ? (
-                      <Note icon={Info}>
-                        Ask your phone provider or IVR admin to forward calls ({MODE_LABEL[mode].toLowerCase()}) from {formatIndianNumber(yourNumber)} to <span className="font-mono text-foreground">{fwdNumber}</span>. Send them this page if it helps.
-                      </Note>
-                    ) : (
-                      <div className="space-y-3">
-                        <p className="text-[12.5px]">From the phone with {formatIndianNumber(yourNumber)}, dial {forwardCodes(carrier, mode, fwdNumber).length > 1 ? "each of these codes" : "this code"} and press call:</p>
-                        {forwardCodes(carrier, mode, fwdNumber).map((c) => <CopyBox key={c} value={c} />)}
-                        <p className="text-[11.5px] text-muted-foreground">To stop forwarding later, dial {cancelCode(carrier)}.</p>
-                      </div>
-                    )}
-                    <div className="flex items-start gap-2 rounded-lg border border-warning/30 bg-warning/5 px-3 py-2 text-[11.5px] text-foreground/80">
-                      <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-warning" />
-                      Only dial codes shown here. Never dial a forwarding code someone asks you to over a call or message: it's a common scam.
-                    </div>
-                    <div className="rounded-xl border border-border p-4">
-                      <p className="text-[12.5px] font-medium">Check it works</p>
-                      <p className="mt-0.5 text-[11.5px] text-muted-foreground">We'll call {formatIndianNumber(yourNumber)} and confirm the call reaches Pi Commerce. {mode !== "all" && "Don't answer it."}</p>
-                      <Button size="sm" onClick={verifyForward} disabled={verifying !== "idle"} className="mt-3 h-8 gap-1.5 text-xs">
-                        {verifying === "calling" ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Calling your number…</> : verifying === "ok" ? <><CheckCircle2 className="h-3.5 w-3.5" /> Forwarding works</> : "I've dialled it: check"}
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
                 {step === "answer" && <AnswerStep numberIds={added} />}
-
                 {step === "done" && <DoneStep numberIds={added} onTest={(id) => { close(false); onTest(id); }} />}
               </div>
 
@@ -537,17 +219,6 @@ export function VoiceGetNumberDialog({ open, onOpenChange, start, onOpenConnect,
                     {step === "pick" && (rentType(rentT).request
                       ? <Button size="sm" onClick={sendRequest} className="h-8 text-xs">Send request</Button>
                       : <Button size="sm" onClick={rent} disabled={!picked} className="h-8 text-xs">{picked ? `Rent for ${formatInr(picked.priceInr)} a month` : "Rent number"}</Button>)}
-                    {step === "account" && (accountId ? (
-                      <Button size="sm" onClick={() => setStep("numbers")} className="h-8 gap-1.5 text-xs">Find my numbers <ArrowRight className="h-3.5 w-3.5" /></Button>
-                    ) : (
-                      <Button size="sm" onClick={connectAccount} disabled={checking} className="h-8 gap-1.5 text-xs">
-                        {checking ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking keys…</> : "Check and connect"}
-                      </Button>
-                    ))}
-                    {step === "numbers" && <Button size="sm" onClick={importNumbers} disabled={selected.length === 0} className="h-8 text-xs">Add {selected.length || ""} {selected.length === 1 ? "number" : "numbers"}</Button>}
-                    {step === "setup" && <Button size="sm" disabled={!setupDone} onClick={() => { toast.success("Test call reached Pi Commerce", { description: "Setup is done." }); setStep("answer"); }} className="h-8 text-xs">Check setup</Button>}
-                    {step === "yours" && <Button size="sm" onClick={startForward} className="h-8 gap-1.5 text-xs">Continue <ArrowRight className="h-3.5 w-3.5" /></Button>}
-                    {step === "codes" && <Button size="sm" disabled={verifying !== "ok"} onClick={() => setStep("answer")} className="h-8 gap-1.5 text-xs">Continue <ArrowRight className="h-3.5 w-3.5" /></Button>}
                     {step === "answer" && <Button size="sm" onClick={() => setStep("done")} className="h-8 gap-1.5 text-xs">Continue <ArrowRight className="h-3.5 w-3.5" /></Button>}
                   </>
                 )}
@@ -560,85 +231,54 @@ export function VoiceGetNumberDialog({ open, onOpenChange, start, onOpenConnect,
   );
 }
 
-function maskRef(creds: Record<string, string>): string {
-  const first = Object.values(creds).find((v) => v.trim()) ?? "";
-  return first.length > 6 ? `${first.slice(0, 4)}…${first.slice(-3)}` : first || "Connected";
-}
-
 /* ------------------------------------------------------------------ */
-/* Goal cards                                                          */
+/* The two choices                                                     */
 /* ------------------------------------------------------------------ */
 
-function Choose({ onPick, onConnect }: { onPick: (p: GetNumberPath) => void; onConnect: (k: "sip" | "private" | "app") => void }) {
+function Choose({ onRent, onConnect }: { onRent: () => void; onConnect: (k: "sip" | "app") => void }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-border px-6 pb-4 pt-5">
-        <DialogTitle className="pr-8 text-[16px] font-semibold">How do you want to take calls?</DialogTitle>
-        <DialogDescription className="mt-1 text-[12.5px]">Pick what fits. You can add more ways later, and every number works with the same agents and call flows.</DialogDescription>
+        <DialogTitle className="pr-8 text-[16px] font-semibold">Add a number</DialogTitle>
+        <DialogDescription className="mt-1 text-[12.5px]">Rent one from Pi Commerce, or bring the telephony you already have.</DialogDescription>
       </div>
-      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto px-6 py-5">
-        <Goal
-          icon={Store} phase="end" recommended
-          title="Get a new number"
-          desc="Rent a local, mobile or toll-free number from Pi Commerce. We handle the telecom side."
-          chips={[["You", Users], ["Ready in minutes, KYC once", Clock], ["Incoming and outgoing", PhoneIncoming]]}
-          onClick={() => onPick("rent")}
-        />
-        <Goal
-          icon={Server} phase="next"
-          title="Use a number from your provider"
-          desc="Already on Exotel, Plivo, Vobiz, Twilio, Tata Smartflo, Knowlarity or Ozonetel? Connect the account and pick numbers."
-          chips={[["You", Users], ["About 5 minutes", Clock], ["Incoming and outgoing", PhoneIncoming]]}
-          onClick={() => onPick("provider")}
-        />
-        <Goal
-          icon={PhoneForwarded} phase="next"
-          title="Forward calls from a number you have"
-          desc="Keep your business number. Forward its calls (all, or only missed ones) to the agent with a code."
-          chips={[["You", Users], ["About 2 minutes", Clock], ["Incoming only", PhoneIncoming]]}
-          onClick={() => onPick("forward")}
-        />
-        <Goal
-          icon={Workflow} phase="now"
-          title="Connect your phone system"
-          desc="For contact centres with a carrier SIP trunk, an IVR or a dialer. Over the internet, or a private IPsec tunnel or leased line."
-          chips={[["Your IT team", Code2], ["1 to 5 days", Clock], ["Incoming and outgoing", PhoneOutgoing]]}
-          onClick={() => onConnect("sip")}
-        />
-        <Goal
-          icon={Sparkles} phase="now"
-          title="Calls from your app or website"
-          desc="A call button in your app connects straight to an agent over the internet. No phone number needed."
-          chips={[["Your developers", Code2], ["A few days", Clock]]}
-          onClick={() => onConnect("app")}
-        />
+      <div className="space-y-3 px-6 py-5">
+        <button type="button" onClick={onRent} className="flex w-full items-start gap-3 rounded-xl border border-border px-4 py-4 text-left transition-colors hover:border-foreground/30 hover:bg-accent/40">
+          <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-secondary"><Store className="h-4 w-4" /></span>
+          <span className="min-w-0 flex-1">
+            <span className="flex flex-wrap items-center gap-2"><span className="text-[14px] font-semibold">Rent a number</span><PhaseTag phase="end" /></span>
+            <span className="mt-1 block text-[12.5px] text-muted-foreground">Local, toll-free or mobile numbers from Pi Commerce, ready in minutes after a one-time business KYC. Billed monthly.</span>
+          </span>
+          <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
+        </button>
+
+        <div className="rounded-xl border border-border px-4 py-4">
+          <div className="flex items-start gap-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-secondary"><Workflow className="h-4 w-4" /></span>
+            <div className="min-w-0 flex-1">
+              <p className="text-[14px] font-semibold">Bring your own telephony</p>
+              <p className="mt-1 text-[12.5px] text-muted-foreground">Keep your numbers, carrier and IVR. Connect them to Pi Commerce:</p>
+            </div>
+          </div>
+          <div className="mt-3 grid gap-2 sm:grid-cols-2">
+            <button type="button" onClick={() => onConnect("sip")} className="flex items-start gap-2.5 rounded-lg border border-border px-3 py-3 text-left transition-colors hover:border-foreground/30 hover:bg-accent/40">
+              <Network className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium">SIP trunk</span>
+                <span className="mt-0.5 block text-[11.5px] text-muted-foreground">From your carrier, IVR or dialer. Over the internet, or a private IPsec tunnel or leased line.</span>
+              </span>
+            </button>
+            <button type="button" onClick={() => onConnect("app")} className="flex items-start gap-2.5 rounded-lg border border-border px-3 py-3 text-left transition-colors hover:border-foreground/30 hover:bg-accent/40">
+              <Smartphone className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+              <span className="min-w-0">
+                <span className="block text-[13px] font-medium">WebSocket</span>
+                <span className="mt-0.5 block text-[11.5px] text-muted-foreground">From your app, website or softphone, over secure WebSocket. No phone number needed.</span>
+              </span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
-  );
-}
-
-function Goal({ icon: Icon, title, desc, chips, onClick, phase, recommended }: {
-  icon: React.ComponentType<{ className?: string }>; title: string; desc: string; chips: [string, React.ComponentType<{ className?: string }>][];
-  onClick: () => void; phase: "now" | "instant" | "next" | "end"; recommended?: boolean;
-}) {
-  return (
-    <button type="button" onClick={onClick} className="flex w-full items-start gap-3 rounded-xl border border-border px-4 py-3.5 text-left transition-colors hover:border-foreground/30 hover:bg-accent/40">
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-lg bg-secondary text-foreground"><Icon className="h-4 w-4" /></span>
-      <span className="min-w-0 flex-1">
-        <span className="flex flex-wrap items-center gap-2">
-          <span className="text-[13.5px] font-semibold text-foreground">{title}</span>
-          {recommended && <span className="rounded-full bg-foreground px-1.5 py-0.5 text-[10px] font-medium text-background">Quickest</span>}
-          <PhaseTag phase={phase} />
-        </span>
-        <span className="mt-1 block text-[12px] text-muted-foreground">{desc}</span>
-        <span className="mt-2 flex flex-wrap gap-1.5">
-          {chips.map(([label, I]) => (
-            <span key={label} className="inline-flex items-center gap-1 rounded-md bg-secondary px-1.5 py-0.5 text-[11px] text-foreground/80"><I className="h-3 w-3" />{label}</span>
-          ))}
-        </span>
-      </span>
-      <ArrowRight className="mt-1 h-4 w-4 shrink-0 text-muted-foreground" />
-    </button>
   );
 }
 
@@ -861,53 +501,6 @@ function PickStep({ type, setType, city, setCity, query, setQuery, offers, picke
 }
 
 /* ------------------------------------------------------------------ */
-/* Provider numbers                                                    */
-/* ------------------------------------------------------------------ */
-
-function NumbersStep({ provider, taken, selected, setSelected }: {
-  provider: ProviderId; taken: Set<string>; selected: string[]; setSelected: (v: string[]) => void;
-}) {
-  const [loading, setLoading] = useState(true);
-  useEffect(() => { const t = setTimeout(() => setLoading(false), 700); return () => clearTimeout(t); }, []);
-  const inv = PROVIDER_INVENTORY[provider] ?? [];
-  if (loading) {
-    return <div className="flex items-center gap-2 py-10 text-[12.5px] text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" /> Finding numbers in your {PROVIDERS[provider].name} account…</div>;
-  }
-  return (
-    <div className="space-y-4">
-      <p className="text-[12.5px] text-muted-foreground">{inv.length} numbers found. Pick the ones Pi Commerce should answer or call from.</p>
-      <div className="divide-y divide-border overflow-hidden rounded-lg border border-border">
-        {inv.map((n) => {
-          const already = taken.has(phoneDigits(n.e164));
-          const on = selected.includes(n.e164);
-          return (
-            <label key={n.e164} className={cn("flex items-center gap-3 px-3 py-2.5", already ? "opacity-60" : "cursor-pointer hover:bg-accent/40")}>
-              <input
-                type="checkbox"
-                disabled={already}
-                checked={already || on}
-                onChange={() => setSelected(on ? selected.filter((x) => x !== n.e164) : [...selected, n.e164])}
-                className="h-4 w-4 accent-foreground"
-              />
-              <span className="min-w-0 flex-1">
-                <span className="block whitespace-nowrap font-mono text-[13px] tabular-nums">{n.e164}</span>
-                <span className="block text-[11px] text-muted-foreground">{rentType(n.type).title} · {n.city}</span>
-              </span>
-              {already && <span className="text-[11px] text-muted-foreground">Already added</span>}
-            </label>
-          );
-        })}
-      </div>
-      {PROVIDERS[provider].autoSetup && (
-        <Note icon={Info}>
-          We'll point these numbers' calls at Pi Commerce in {PROVIDERS[provider].name}, and save how they were set up before. Disconnecting puts that back.
-        </Note>
-      )}
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Who answers                                                         */
 /* ------------------------------------------------------------------ */
 
@@ -1009,7 +602,6 @@ function DoneStep({ numberIds, onTest }: { numberIds: string[]; onTest: (id: str
             return (
               <p key={n.id} className="text-[12.5px]">
                 <span className="font-mono font-medium tabular-nums">{n.e164}</span> is {n.status === "activating" ? "activating (about a minute)" : "live"}, {who}.
-                {n.forwardedFrom && <span className="text-muted-foreground"> Calls forwarded from {n.forwardedFrom} land here.</span>}
               </p>
             );
           })}
@@ -1019,7 +611,7 @@ function DoneStep({ numberIds, onTest }: { numberIds: string[]; onTest: (id: str
         <div className="rounded-xl border border-border p-4">
           <p className="text-[13px] font-medium">Try it now</p>
           <p className="mt-0.5 text-[12px] text-muted-foreground">
-            Call <span className="font-mono text-foreground">{mine[0].forwardedFrom ?? mine[0].e164}</span> from your phone, or have Pi Commerce call you.
+            Call <span className="font-mono text-foreground">{mine[0].e164}</span> from your phone, or have Pi Commerce call you.
           </p>
           <Button size="sm" variant="outline" onClick={() => onTest(mine[0].id)} className="mt-3 h-8 text-xs">Call me</Button>
         </div>

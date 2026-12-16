@@ -81,7 +81,7 @@ function VoiceManage() {
             <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
               <PhaseSwitch />
               <Button variant="outline" size="sm" onClick={() => setTestFor({ numberId: null })} className="h-8 gap-1.5 text-xs"><PhoneCall className="h-3.5 w-3.5" /> Test call</Button>
-              <Button size="sm" onClick={() => getNumber()} className="h-8 gap-1.5 text-xs"><Plus className="h-3.5 w-3.5" /> Get a number</Button>
+              <Button size="sm" onClick={() => getNumber()} className="h-8 gap-1.5 text-xs"><Plus className="h-3.5 w-3.5" /> Add number</Button>
             </div>
           </div>
           <PhaseLegend />
@@ -114,7 +114,7 @@ function VoiceManage() {
           {tab === "numbers" && <VoiceNumbers numbers={numbers} onOpen={openNumber} onAdd={() => getNumber()} />}
           {tab === "pools" && <VoicePools numbers={numbers} />}
           {tab === "connections" && (
-            <VoiceConnections connections={connections} numbers={numbers} onOpen={openConnection} onAdd={() => connect("choose")} onGetNumber={() => getNumber()} />
+            <VoiceConnections connections={connections} numbers={numbers} onOpen={openConnection} onAdd={(k) => connect(k === "app" ? "app" : "sip_pick")} onGetNumber={() => getNumber("rent")} />
           )}
           {tab === "calls" && <VoiceCallLog numbers={numbers} />}
         </div>
@@ -133,7 +133,7 @@ function VoiceManage() {
         open={getOpen}
         start={getStart}
         onOpenChange={setGetOpen}
-        onOpenConnect={(k) => connect(k === "app" ? "app" : "choose")}
+        onOpenConnect={(k) => connect(k === "app" ? "app" : "sip_pick")}
         onOpenNumber={(id) => { setTab("numbers"); openNumber(id); }}
         onTest={(id) => setTestFor({ numberId: id })}
       />

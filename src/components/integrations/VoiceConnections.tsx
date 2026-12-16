@@ -10,8 +10,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
-  APP_WSS_ENDPOINT, CODEC_LABEL, CONNECTION_KIND_LABEL, DTMF_LABEL, ESCALATION_LABEL, GATES, IDENTITY_LABEL, KYC_ENTITY_LABEL,
-  NETWORK_PATH_LABEL, PI_CONNECTION, PI_SIP, PLATFORM_PORTS, PROVIDERS, RENEWAL_GRACE_DAYS, SIP_AUTH_LABEL, SIP_FAILURES, SIP_TRANSPORT_LABEL,
+  APP_WSS_ENDPOINT, CODEC_LABEL, DTMF_LABEL, ESCALATION_LABEL, GATES, IDENTITY_LABEL, KYC_ENTITY_LABEL,
+  NETWORK_PATH_LABEL, PI_CONNECTION, PI_SIP, PLATFORM_PORTS, RENEWAL_GRACE_DAYS, SIP_AUTH_LABEL, SIP_FAILURES, SIP_TRANSPORT_LABEL,
   STATUS_LABEL, TENANT_ID, agentById, callContextHeader, connectionSummary, formatInr, isLive, rentType, takesIncoming, toHex, uuiPlain,
   voiceAgentOptions,
   type AppScenario, type ConnectionKind, type ConnectionStatus, type GateStatus, type VoiceConnection, type VoiceNumber,
@@ -21,13 +21,13 @@ import {
   Block, ConnectionMark, ConnectionStatusBadge, CopyBox, Note, PhaseTag, Readout, Section,
 } from "@/components/integrations/VoiceParts";
 
-const GROUPS: { kind: ConnectionKind; desc: string; phase: "now" | "instant" | "next" | "end" }[] = [
-  { kind: "pi", desc: "Numbers rented from Pi Commerce. Business KYC once, billed monthly on your invoice.", phase: "end" },
-  { kind: "provider", desc: "Your own Exotel, Plivo, Vobiz, Twilio, Smartflo, Knowlarity or Ozonetel account. The provider bills its numbers.", phase: "next" },
-  { kind: "sip", desc: "Your carrier's SIP trunk over the internet, with TLS and SRTP.", phase: "next" },
-  { kind: "private_sip", desc: "A private SIP trunk over an IPsec tunnel or leased line, from your SBC, IVR or dialer.", phase: "now" },
-  { kind: "app_wss", desc: "A call button in your app or website, over secure WebSocket.", phase: "now" },
+const GROUPS: { title: string; kinds: ConnectionKind[]; desc: string; action: "rent" | "sip" | "app" }[] = [
+  { title: "Rented numbers", kinds: ["pi"], desc: "Numbers rented from Pi Commerce. Business KYC once, billed monthly on your invoice.", action: "rent" },
+  { title: "SIP trunks", kinds: ["sip", "private_sip"], desc: "Your carrier, IVR or dialer, over the internet or a private IPsec tunnel or leased line. Your carrier bills its numbers.", action: "sip" },
+  { title: "WebSocket", kinds: ["app_wss"], desc: "Calls from your app, website or softphone, over secure WebSocket.", action: "app" },
 ];
+
+const KIND_PHASE: Record<ConnectionKind, "now" | "instant" | "next" | "end"> = { pi: "end", sip: "next", private_sip: "now", app_wss: "now" };
 
 /**
  * Channels -> Voice -> Connections. Every way calls reach Pi Commerce, grouped:
@@ -39,7 +39,7 @@ export function VoiceConnections({ connections, numbers, onOpen, onAdd, onGetNum
   connections: VoiceConnection[];
   numbers: VoiceNumber[];
   onOpen: (id: string) => void;
-  onAdd: () => void;
+  onAdd: (kind: "sip" | "app") => void;
   onGetNumber: () => void;
 }) {
   const kyc = useKyc();
@@ -47,19 +47,19 @@ export function VoiceConnections({ connections, numbers, onOpen, onAdd, onGetNum
     <div className="h-full overflow-y-auto px-8 pb-6">
       <div className="space-y-8 pb-10">
         {GROUPS.map((g) => {
-          const list = connections.filter((c) => c.kind === g.kind);
+          const list = connections.filter((c) => g.kinds.includes(c.kind));
           return (
             <Section
-              key={g.kind}
-              title={CONNECTION_KIND_LABEL[g.kind]}
+              key={g.title}
+              title={g.title}
               desc={g.desc}
               action={
                 <div className="flex items-center gap-2">
-                  <PhaseTag phase={g.phase} />
-                  {g.kind === "pi" || g.kind === "provider" ? (
-                    <Button variant="outline" size="sm" onClick={onGetNumber} className="h-7 gap-1 text-[11.5px]"><Plus className="h-3 w-3" /> {g.kind === "pi" ? "Rent a number" : "Connect account"}</Button>
+                  {g.kinds.map((k) => <PhaseTag key={k} phase={KIND_PHASE[k]} />)}
+                  {g.action === "rent" ? (
+                    <Button variant="outline" size="sm" onClick={onGetNumber} className="h-7 gap-1 text-[11.5px]"><Plus className="h-3 w-3" /> Rent a number</Button>
                   ) : (
-                    <Button variant="outline" size="sm" onClick={onAdd} className="h-7 gap-1 text-[11.5px]"><Plus className="h-3 w-3" /> Add</Button>
+                    <Button variant="outline" size="sm" onClick={() => onAdd(g.action as "sip" | "app")} className="h-7 gap-1 text-[11.5px]"><Plus className="h-3 w-3" /> {g.action === "sip" ? "Add SIP trunk" : "Add WebSocket"}</Button>
                   )}
                 </div>
               }
@@ -77,13 +77,10 @@ export function VoiceConnections({ connections, numbers, onOpen, onAdd, onGetNum
                           <p className="truncate text-[13px] font-medium">{c.name}</p>
                           <p className="truncate text-[11.5px] text-muted-foreground">
                             {c.kind === "pi" ? `${count} rented ${count === 1 ? "number" : "numbers"}` : `${connectionSummary(c)} · ${count} ${c.kind === "app_wss" ? (count === 1 ? "scenario" : "scenarios") : (count === 1 ? "number" : "numbers")}`}
-                            {c.kind === "provider" && c.account && ` · ${c.account.ref}`}
                           </p>
                         </div>
                         <div className="hidden shrink-0 text-right sm:block">
-                          {c.kind === "pi" ? <KycBadge status={kyc.status} /> : c.kind === "provider" && c.account && !c.account.setupDone ? (
-                            <span className="rounded-full border border-warning/30 bg-warning/10 px-2 py-0.5 text-[11px] font-medium text-warning">Finish setup</span>
-                          ) : c.kind === "sip" && c.trunk ? (
+                          {c.kind === "pi" ? <KycBadge status={kyc.status} /> : c.kind === "sip" && c.trunk ? (
                             <span className={cn("rounded-full border px-2 py-0.5 text-[11px] font-medium", c.trunk.health === "ready" ? "border-success/30 bg-success/10 text-success" : "border-warning/30 bg-warning/10 text-warning")}>
                               {c.trunk.health === "ready" ? "Ready" : c.trunk.health === "waiting" ? "Waiting for carrier" : "Degraded"}
                             </span>
@@ -172,7 +169,6 @@ export function VoiceConnectionSheet({ connectionId, numbers, onClose, onOpenNum
 
               <div className="mt-6 space-y-7">
                 {c.kind === "pi" && <PiBlock numbers={mapped} onOpen={onOpenNumber} onGetNumber={onGetNumber} />}
-                {c.kind === "provider" && <ProviderBlock c={c} numbers={mapped} onOpen={onOpenNumber} onGetNumber={onGetNumber} />}
                 {c.kind === "sip" && <PublicSipBlock c={c} numbers={mapped} onOpen={onOpenNumber} onAdd={() => onAddNumbers(c.id)} />}
                 {(c.kind === "private_sip" || c.kind === "app_wss") && (
                   <>
@@ -630,56 +626,6 @@ function PiBlock({ numbers, onOpen, onGetNumber }: { numbers: VoiceNumber[]; onO
           <p className="text-[11.5px] text-muted-foreground">1600 and 1601 numbers take 7 to 14 business days; 140 numbers 5 to 10. They appear under Rented numbers once allotted.</p>
         </Block>
       )}
-    </>
-  );
-}
-
-function ProviderBlock({ c, numbers, onOpen, onGetNumber }: { c: VoiceConnection; numbers: VoiceNumber[]; onOpen: (id: string) => void; onGetNumber: () => void }) {
-  const acc = c.account!;
-  const info = PROVIDERS[acc.provider];
-  const [checking, setChecking] = useState(false);
-  return (
-    <>
-      <Block title="Account" icon={KeyRound}>
-        <div className="grid grid-cols-2 gap-3">
-          <Readout label="Provider" value={info.name} />
-          <Readout label="Account" value={acc.ref} mono />
-        </div>
-        <div className="flex flex-wrap gap-1.5 text-[11.5px]">
-          <span className={cn("rounded-full border px-2 py-0.5", info.transfer ? "border-border bg-secondary" : "border-dashed border-border text-muted-foreground line-through")}>Transfer to a person</span>
-          <span className={cn("rounded-full border px-2 py-0.5", info.keypad ? "border-border bg-secondary" : "border-dashed border-border text-muted-foreground line-through")}>Keypad input</span>
-        </div>
-        <Button
-          variant="outline" size="sm" disabled={checking}
-          onClick={() => { setChecking(true); setTimeout(() => { setChecking(false); toast.success(`${info.name} keys work`); }, 900); }}
-          className="h-8 w-fit gap-1.5 text-xs"
-        >
-          {checking ? <><Loader2 className="h-3.5 w-3.5 animate-spin" /> Checking…</> : "Check keys"}
-        </Button>
-      </Block>
-      <Block title="Calls point at Pi Commerce">
-        {info.autoSetup ? (
-          <p className="flex items-center gap-1.5 text-[12.5px] text-success"><CheckCircle2 className="h-4 w-4" /> Set up for you in {info.name}. Disconnecting puts each number's old setup back.</p>
-        ) : acc.setupDone ? (
-          <p className="flex items-center gap-1.5 text-[12.5px] text-success"><CheckCircle2 className="h-4 w-4" /> Done. A test call reached Pi Commerce.</p>
-        ) : (
-          <>
-            <ol className="space-y-3">
-              {info.steps.map((st, i) => (
-                <li key={i} className="rounded-lg border border-border bg-card p-3">
-                  <p className="text-[12.5px]"><span className="mr-1.5 font-semibold">{i + 1}.</span>{st.text}</p>
-                  {st.value && <div className="mt-2"><CopyBox value={st.value} /></div>}
-                </li>
-              ))}
-            </ol>
-            <Button size="sm" onClick={() => { updateVoiceConnection(c.id, { account: { ...acc, setupDone: true } }); toast.success("Test call reached Pi Commerce"); }} className="h-8 w-fit text-xs">I've done this: check</Button>
-          </>
-        )}
-      </Block>
-      <Block title="Numbers" icon={PhoneIncoming} action={<Button variant="outline" size="sm" onClick={onGetNumber} className="h-7 gap-1 text-[11.5px]"><Plus className="h-3 w-3" /> Import more</Button>}>
-        <NumberList numbers={numbers} onOpen={onOpen} />
-        <p className="text-[11.5px] text-muted-foreground">{info.name} bills these numbers and their minutes. Pi Commerce charges for agent minutes only.</p>
-      </Block>
     </>
   );
 }

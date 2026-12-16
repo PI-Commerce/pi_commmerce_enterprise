@@ -116,8 +116,8 @@ function NumberRows({ rows, onChange }: { rows: NumberRow[]; onChange: (r: Numbe
 /* ------------------------------------------------------------------ */
 
 type Kind = "choose" | "sip" | "isip" | "app";
-/** Where the dialog opens: the choice, or straight into one kind of connection. */
-export type ConnectStart = Kind;
+/** Where the dialog opens: every choice, just the two SIP trunk choices, or straight into one kind. */
+export type ConnectStart = Kind | "sip_pick";
 const ISIP_STEPS = ["General", "Security", "Calls", "Review"] as const;
 const SIP_STEPS = ["General", "Network", "Calls", "Capacity and failover", "Review"] as const;
 const APP_STEPS = ["General", "Scenarios", "Capacity and fallback", "Review"] as const;
@@ -136,7 +136,7 @@ const DH_GROUPS = ["Group 14 (MODP-2048)", "Group 19 (ECP-256)", "Group 20 (ECP-
  *    details, your SBC IPs, the numbers your IVR sends and their agents, how
  *    your dialer identifies customers, codecs and keypad tones, capacity and
  *    failover.
- *  - App and web calling: CallContext org and vertical, scenarios and their
+ *  - WebSocket: CallContext org and vertical, scenarios and their
  *    agents, capacity and fallback.
  * Submitting creates the connection as "Submitted"; Pi Commerce then shares its
  * SIP and media addresses and runs the go-live tests with you.
@@ -221,7 +221,7 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated, start = "cho
     setEscalation(k === "app" ? "callback" : "disconnect");
   };
 
-  useEffect(() => { if (open) { if (start !== "choose") choose(start); else setKind("choose"); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (open) { if (start !== "choose" && start !== "sip_pick") choose(start); else setKind("choose"); } }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** The first problem on the current step, or undefined. */
   const problem = (): string | undefined => {
@@ -358,15 +358,15 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated, start = "cho
 
   return (
     <Dialog open={open} onOpenChange={close}>
-      <DialogContent className="flex h-[min(700px,92vh)] max-w-4xl flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl sm:flex-row">
+      <DialogContent className={cn("flex flex-col gap-0 overflow-hidden p-0", kind === "choose" ? "max-w-2xl" : "h-[min(700px,92vh)] max-w-4xl sm:max-w-4xl sm:flex-row")}>
         {kind === "choose" ? (
-          <ChooseKind onChoose={choose} />
+          <ChooseKind onChoose={choose} sipOnly={start === "sip_pick"} />
         ) : (
           <>
             {/* Stepper */}
             <aside className="flex shrink-0 gap-1 overflow-x-auto border-b border-border bg-secondary/20 px-4 py-3 sm:w-52 sm:flex-col sm:border-b-0 sm:border-r sm:px-3 sm:py-5">
               <DialogTitle className="hidden px-2 pb-3 text-[13px] font-semibold sm:block">
-                {kind === "sip" ? "Private SIP trunk" : "App and web calling"}
+                {kind === "sip" ? "Private SIP trunk" : kind === "isip" ? "SIP trunk" : "WebSocket"}
               </DialogTitle>
               {steps.map((s, i) => (
                 <button
@@ -681,19 +681,19 @@ export function VoiceConnectDialog({ open, onOpenChange, onCreated, start = "cho
   );
 }
 
-function ChooseKind({ onChoose }: { onChoose: (k: Exclude<Kind, "choose">) => void }) {
+function ChooseKind({ onChoose, sipOnly }: { onChoose: (k: Exclude<Kind, "choose">) => void; sipOnly?: boolean }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="shrink-0 border-b border-border px-6 pb-4 pt-5">
-        <DialogTitle className="pr-8 text-[16px] font-semibold">Connect your phone system</DialogTitle>
+        <DialogTitle className="pr-8 text-[16px] font-semibold">{sipOnly ? "Add a SIP trunk" : "Bring your own telephony"}</DialogTitle>
         <DialogDescription className="mt-1 text-[12.5px]">
-          For teams with their own carrier, IVR, dialer or app. You keep your numbers and carrier; Pi Commerce's agents answer the calls you send.
+          {sipOnly ? "How does your carrier, IVR or dialer reach Pi Commerce?" : "Keep your numbers, carrier and IVR. Connect them over a SIP trunk or a WebSocket."}
         </DialogDescription>
       </div>
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-6 py-5">
         <KindCard
           icon={Network}
-          title="SIP trunk over the internet"
+          title="Over the internet"
           tag="For carriers and PBXs: Airtel, Tata, Jio, Exotel vSIP"
           desc="Your carrier sends calls to Pi Commerce over the internet, encrypted with TLS and SRTP. Set up in minutes."
           facts={["TLS and SRTP", "IP allowlist or password", "Incoming and outgoing"]}
@@ -702,22 +702,24 @@ function ChooseKind({ onChoose }: { onChoose: (k: Exclude<Kind, "choose">) => vo
         />
         <KindCard
           icon={Server}
-          title="Private SIP trunk"
+          title="Over a private link"
           tag="For contact centres, IVRs, SBCs and dialers"
           desc="Your SBC sends calls over a site-to-site IPsec tunnel or a dedicated leased line, from IPs Pi Commerce allowlists. Your IVR takes back any call we can't handle."
           facts={["SIP over UDP 5061", "G.711 A-law or G.729", "Go-live tests"]}
           phase="now"
           onClick={() => onChoose("sip")}
         />
-        <KindCard
-          icon={Smartphone}
-          title="App and web calling"
-          tag="For mobile apps, web and softphones"
-          desc="Your app calls Pi Commerce over the internet with a short-lived token on each call. No phone number or network setup."
-          facts={["SIP over WSS 443", "Opus with DTLS-SRTP", "Scenario picks the agent"]}
-          phase="now"
-          onClick={() => onChoose("app")}
-        />
+        {!sipOnly && (
+          <KindCard
+            icon={Smartphone}
+            title="WebSocket"
+            tag="For mobile apps, websites and softphones"
+            desc="Your app calls Pi Commerce over secure WebSocket with a short-lived token on each call. No phone number or network setup."
+            facts={["SIP over WSS 443", "Opus with DTLS-SRTP", "Scenario picks the agent"]}
+            phase="now"
+            onClick={() => onChoose("app")}
+          />
+        )}
       </div>
     </div>
   );

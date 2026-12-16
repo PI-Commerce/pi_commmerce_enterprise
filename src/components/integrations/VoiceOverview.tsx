@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import {
-  ArrowRight, Check, GitBranch, Headphones, PhoneCall, PhoneForwarded, Repeat, Rocket, Server, ShieldCheck, Store,
+  ArrowRight, Check, GitBranch, Headphones, PhoneCall, Repeat, Rocket, Server, ShieldCheck, Store,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
@@ -32,14 +32,14 @@ export function VoiceOverview({ numbers, connections, onGetNumber, onOpenTab, on
   const liveCount = incoming.filter((n) => n.status === "active" && n.answer.mode !== "none").length;
 
   const steps = [
-    { done: numbers.length > 0, title: "Get a number", desc: "Rent one, use one from your provider, forward your existing number, or connect your phone system.", cta: "Get a number", onClick: () => onGetNumber() },
+    { done: numbers.length > 0, title: "Get a number", desc: "Rent one from Pi Commerce, or bring your own over a SIP trunk or WebSocket.", cta: "Get a number", onClick: () => onGetNumber() },
     { done: incoming.length > 0 && unanswered.length === 0, title: "Choose who answers", desc: unanswered.length ? `${unanswered.length} number${unanswered.length === 1 ? "" : "s"} still need an agent or call flow.` : "Every number has an AI agent or a call flow.", cta: "Open numbers", onClick: () => onOpenTab("numbers") },
     { done: tests.length > 0, title: "Test it", desc: "Have a number call your phone, or talk to it from your browser.", cta: "Test call", onClick: onTest },
     { done: liveCount > 0, title: "Go live", desc: liveCount ? `${liveCount} number${liveCount === 1 ? " is" : "s are"} live and answering.` : "Numbers go live once they're active and answered.", cta: "See numbers", onClick: () => onOpenTab("numbers") },
   ];
   const done = steps.filter((s) => s.done).length;
 
-  const kinds: ConnectionKind[] = ["pi", "provider", "sip", "private_sip", "app_wss"];
+  const kinds: ConnectionKind[] = ["pi", "sip", "private_sip", "app_wss"];
 
   return (
     <div className="h-full overflow-y-auto px-8 pb-6">
@@ -61,17 +61,16 @@ export function VoiceOverview({ numbers, connections, onGetNumber, onOpenTab, on
 
         <Section title="Ready-made setups" desc="Common goals, and the quickest way to each.">
           <div className="grid gap-3 md:grid-cols-2">
-            <Recipe icon={PhoneForwarded} phase="next" title="AI picks up your missed calls" desc="Keep your business number. Forward unanswered and busy calls to an agent with a code." onClick={() => onGetNumber("forward")} cta="Forward my number" />
             <Recipe icon={Store} phase="end" title="A new helpline number" desc="Rent a toll-free or local number and have an agent answer it, 24x7." onClick={() => onGetNumber("rent")} cta="Get a new number" />
             <Recipe icon={GitBranch} phase="end" title="Press 1, press 2 menu with AI agents" desc="Language choice, open hours, a menu, a loan lookup, then the right agent or your team." to="/inbound" cta="Build a call flow" />
             <Recipe icon={Repeat} phase="end" title="Outgoing campaigns that stay off spam lists" desc="Rotate caller IDs from a pool and skip any number flagged as spam." onClick={() => onOpenTab("pools")} cta="Set up a pool" />
             <Recipe icon={Server} phase="now" title="AI inside your contact centre" desc="Your IVR sends chosen calls to agents over a private trunk and takes back any we can't handle." onClick={() => onOpenTab("connections")} cta="See connections" />
-            <Recipe icon={Headphones} phase="now" title="Talk to us, inside your app" desc="A call button in your app connects to an agent over the internet. No phone number." onClick={() => onOpenTab("connections")} cta="See app calling" />
+            <Recipe icon={Headphones} phase="now" title="Talk to us, inside your app" desc="A call button in your app connects to an agent over WebSocket. No phone number." onClick={() => onOpenTab("connections")} cta="See WebSocket" />
           </div>
         </Section>
 
         <Section title="What's connected">
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
             {kinds.map((k) => {
               const list = connections.filter((c) => c.kind === k);
               const nums = numbers.filter((n) => list.some((c) => c.id === n.connectionId));

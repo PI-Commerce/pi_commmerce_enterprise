@@ -143,7 +143,7 @@ function NumberRow({ n, onOpen }: { n: VoiceNumber; onOpen: () => void }) {
           <div className="min-w-0">
             <p className="truncate text-[12.5px] font-medium text-foreground">{sourceLabel(n, conn)}</p>
             <p className="truncate text-[11px] text-muted-foreground">
-              {n.forwardedFrom ? `From ${n.forwardedFrom}` : n.rental ? `Renews ${n.rental.renewsOn}` : conn?.kind === "provider" ? conn.name : conn?.kind === "private_sip" ? "Private link" : conn?.kind === "sip" ? "Internet SIP" : ""}
+              {n.rental ? `Renews ${n.rental.renewsOn}` : conn?.kind === "private_sip" ? "Private SIP trunk" : conn?.kind === "sip" ? "SIP trunk" : ""}
             </p>
           </div>
         </div>
