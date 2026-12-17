@@ -16,7 +16,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { cn } from "@/lib/utils";
 import {
-  NUMBER_TYPE_LABEL, OUTSIDE_LABEL, RENEWAL_GRACE_DAYS, REPUTATION_LABEL, WEEKDAYS, agentById, agentsCallingFrom, answerRate,
+  NUMBER_TYPE_LABEL, OUTSIDE_LABEL, PROVIDERS, RENEWAL_GRACE_DAYS, REPUTATION_LABEL, WEEKDAYS, agentById, agentsCallingFrom, answerRate,
   capabilities, compactE164, connectionSummary, formatInr, healthIssues, makesOutgoing, pct, sourceLabel, takesIncoming, voiceAgentOptions,
   type AnswerMode, type NumberAnswer, type OutsideHours, type VoiceConnection, type VoiceNumber, type VoiceNumberUse,
 } from "@/lib/voice-numbers";
@@ -446,6 +446,11 @@ function SourceBlock({ n, conn, onOpen }: { n: VoiceNumber; conn?: VoiceConnecti
           <Readout label="Monthly rent" value={`${formatInr(n.rental.amountInr)} on your Pi Commerce invoice`} wrap />
           <Readout label="Renews on" value={`${n.rental.renewsOn} (${RENEWAL_GRACE_DAYS}-day grace if it fails)`} wrap />
         </div>
+      )}
+      {conn.kind === "provider" && conn.account && (
+        <p className="text-[11.5px] text-muted-foreground">
+          The number stays in your {PROVIDERS[conn.account.provider].name} account, which bills it and its minutes. {conn.account.setupDone ? "Its calls point at Pi Commerce." : "Finish the setup steps on the connection so its calls reach Pi Commerce."}
+        </p>
       )}
       {conn.kind === "sip" && conn.trunk && (
         <p className="text-[11.5px] text-muted-foreground">The number stays with {conn.trunk.carrier}, which bills it and its minutes. Pi Commerce charges for agent minutes only.</p>

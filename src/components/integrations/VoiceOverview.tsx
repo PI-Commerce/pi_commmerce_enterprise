@@ -32,14 +32,14 @@ export function VoiceOverview({ numbers, connections, onGetNumber, onOpenTab, on
   const liveCount = incoming.filter((n) => n.status === "active" && n.answer.mode !== "none").length;
 
   const steps = [
-    { done: numbers.length > 0, title: "Get a number", desc: "Rent one from Pi Commerce, or bring your own over a SIP trunk or WebSocket.", cta: "Get a number", onClick: () => onGetNumber() },
+    { done: numbers.length > 0, title: "Get a number", desc: "Rent one from Pi Commerce, or bring your own: a provider account, a SIP trunk or a WebSocket.", cta: "Get a number", onClick: () => onGetNumber() },
     { done: incoming.length > 0 && unanswered.length === 0, title: "Choose who answers", desc: unanswered.length ? `${unanswered.length} number${unanswered.length === 1 ? "" : "s"} still need an agent or call flow.` : "Every number has an AI agent or a call flow.", cta: "Open numbers", onClick: () => onOpenTab("numbers") },
     { done: tests.length > 0, title: "Test it", desc: "Have a number call your phone, or talk to it from your browser.", cta: "Test call", onClick: onTest },
     { done: liveCount > 0, title: "Go live", desc: liveCount ? `${liveCount} number${liveCount === 1 ? " is" : "s are"} live and answering.` : "Numbers go live once they're active and answered.", cta: "See numbers", onClick: () => onOpenTab("numbers") },
   ];
   const done = steps.filter((s) => s.done).length;
 
-  const kinds: ConnectionKind[] = ["pi", "sip", "private_sip", "app_wss"];
+  const kinds: ConnectionKind[] = ["pi", "provider", "sip", "private_sip", "app_wss"];
 
   return (
     <div className="h-full overflow-y-auto px-8 pb-6">
@@ -70,7 +70,7 @@ export function VoiceOverview({ numbers, connections, onGetNumber, onOpenTab, on
         </Section>
 
         <Section title="What's connected">
-          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+          <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
             {kinds.map((k) => {
               const list = connections.filter((c) => c.kind === k);
               const nums = numbers.filter((n) => list.some((c) => c.id === n.connectionId));

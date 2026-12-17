@@ -114,7 +114,7 @@ function VoiceManage() {
           {tab === "numbers" && <VoiceNumbers numbers={numbers} onOpen={openNumber} onAdd={() => getNumber()} />}
           {tab === "pools" && <VoicePools numbers={numbers} />}
           {tab === "connections" && (
-            <VoiceConnections connections={connections} numbers={numbers} onOpen={openConnection} onAdd={(k) => connect(k === "app" ? "app" : "sip_pick")} onGetNumber={() => getNumber("rent")} />
+            <VoiceConnections connections={connections} numbers={numbers} onOpen={openConnection} onAdd={(k) => connect(k === "app" ? "app" : "sip_pick")} onGetNumber={() => getNumber("rent")} onConnectProvider={() => getNumber("provider")} />
           )}
           {tab === "calls" && <VoiceCallLog numbers={numbers} />}
         </div>
@@ -127,7 +127,8 @@ function VoiceManage() {
         onClose={() => setConnectionId(null)}
         onOpenNumber={openNumber}
         onAddNumbers={(id) => setAddFor({ connectionId: id })}
-        onGetNumber={() => { setConnectionId(null); getNumber(); }}
+        onGetNumber={() => { setConnectionId(null); getNumber("rent"); }}
+        onConnectProvider={() => { setConnectionId(null); getNumber("provider"); }}
       />
       <VoiceGetNumberDialog
         open={getOpen}

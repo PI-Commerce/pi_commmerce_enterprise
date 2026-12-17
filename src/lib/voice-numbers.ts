@@ -3,10 +3,12 @@
  * bring them to Pi Commerce, number pools, and the call log. Types, demo data
  * and pure helpers for Channels -> Voice and Engage -> Inbound.
  *
- * Two ways to get numbers, as on Sarvam and Bolna:
+ * Two ways to get numbers, as on Sarvam, Bolna and Ringg:
  *  - Rent: "pi", numbers rented from Pi Commerce after business KYC, billed
  *    monthly.
- *  - Bring your own telephony, over a SIP trunk or a WebSocket:
+ *  - Bring your own telephony:
+ *  - "provider": your Exotel, Plivo, Vobiz, Twilio or Tata Smartflo account,
+ *    connected with its API keys; numbers are imported from it.
  *  - "sip": your carrier's SIP trunk over the internet (IP allowlist, digest
  *    or registration; TLS and SRTP available).
  *  - "private_sip": a private SIP trunk over a site-to-site IPsec tunnel or a
@@ -248,10 +250,140 @@ export const KYC_NONE: Kyc = {
 };
 
 /* ----------------------------------------------------------------- */
+/* Provider accounts                                                  */
+/* ----------------------------------------------------------------- */
+
+export type ProviderId = "exotel" | "plivo" | "twilio" | "vobiz" | "smartflo";
+
+export type ProviderField = { key: string; label: string; placeholder?: string; secret?: boolean; options?: string[] };
+export type SetupStep = { text: string; value?: string };
+
+export type ProviderInfo = {
+  name: string;
+  blurb: string;
+  fields: ProviderField[];
+  /** Where the keys are in the provider's dashboard. */
+  credsHelp: string;
+  /** Pi Commerce points the numbers at itself. Otherwise the user follows `steps` once. */
+  autoSetup: boolean;
+  steps: SetupStep[];
+  /** Agents can hand calls to a person on this provider. */
+  transfer: boolean;
+  /** Callers' keypad presses reach the agent. */
+  keypad: boolean;
+  tint: string;
+};
+
+export const VOICE_WEBHOOK = "https://api.picommerce.paytm.com/v1/voice";
+
+export const PROVIDERS: Record<ProviderId, ProviderInfo> = {
+  exotel: {
+    name: "Exotel",
+    blurb: "ExoPhones across India",
+    fields: [
+      { key: "sid", label: "Account SID", placeholder: "e.g. acmecorp1" },
+      { key: "key", label: "API key" },
+      { key: "token", label: "API token", secret: true },
+      { key: "base", label: "Region", options: ["India (api.in.exotel.com)", "Singapore (api.exotel.com)"] },
+    ],
+    credsHelp: "In Exotel, open Settings, then API Settings. The API token is shown only once when you create it.",
+    autoSetup: false,
+    steps: [
+      { text: "In Exotel App Bazaar, create an app called Pi Commerce and add the Voicebot applet to it." },
+      { text: "Paste this address into the Voicebot applet:", value: `${VOICE_WEBHOOK}/exotel` },
+      { text: "Under ExoPhones, set each imported number's incoming call flow to the Pi Commerce app." },
+    ],
+    transfer: true,
+    keypad: true,
+    tint: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  },
+  plivo: {
+    name: "Plivo",
+    blurb: "Indian and global numbers",
+    fields: [
+      { key: "sid", label: "Auth ID" },
+      { key: "token", label: "Auth token", secret: true },
+    ],
+    credsHelp: "Both are on the Overview page of your Plivo console.",
+    autoSetup: true,
+    steps: [],
+    transfer: true,
+    keypad: true,
+    tint: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+  },
+  twilio: {
+    name: "Twilio",
+    blurb: "Global numbers",
+    fields: [
+      { key: "sid", label: "Account SID", placeholder: "AC followed by 32 characters" },
+      { key: "token", label: "Auth token", secret: true },
+    ],
+    credsHelp: "Both are in the Account Info panel on your Twilio console home page.",
+    autoSetup: true,
+    steps: [],
+    transfer: true,
+    keypad: true,
+    tint: "bg-rose-500/10 text-rose-700 dark:text-rose-300",
+  },
+  vobiz: {
+    name: "Vobiz",
+    blurb: "Indian numbers, instant KYC",
+    fields: [
+      { key: "sid", label: "Auth ID" },
+      { key: "token", label: "Auth token", secret: true },
+    ],
+    credsHelp: "Both are on the dashboard of your Vobiz console.",
+    autoSetup: true,
+    steps: [],
+    transfer: true,
+    keypad: true,
+    tint: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  },
+  smartflo: {
+    name: "Tata Smartflo",
+    blurb: "Tata Tele business numbers",
+    fields: [{ key: "token", label: "Account API token", secret: true }],
+    credsHelp: "In Smartflo, open API Connect to find or generate your account API token.",
+    autoSetup: false,
+    steps: [
+      { text: "In Smartflo, open Settings, Channels, Voice, Voice Streaming, and add this endpoint:", value: "wss://api.picommerce.paytm.com/v1/voice/smartflo/stream" },
+      { text: "Under My Numbers, set each imported number's destination to Voice Streaming and pick the endpoint." },
+    ],
+    transfer: false,
+    keypad: true,
+    tint: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
+  },
+};
+
+export const PROVIDER_IDS: ProviderId[] = ["exotel", "plivo", "vobiz", "twilio", "smartflo"];
+
+/** What a provider account returns when its numbers are listed. */
+export const PROVIDER_INVENTORY: Partial<Record<ProviderId, { e164: string; type: VoiceNumberType; city: string }[]>> = {
+  exotel: [
+    { e164: "+91 1800 266 4411", type: "toll_free", city: "India (national)" },
+    { e164: "+91 11 4100 8800", type: "local", city: "Delhi" },
+    { e164: "+91 80 3170 5928", type: "local", city: "Bengaluru" },
+    { e164: "+91 80 6948 1120", type: "local", city: "Bengaluru" },
+    { e164: "+91 22 4893 7720", type: "local", city: "Mumbai" },
+    { e164: "+91 1800 572 9031", type: "toll_free", city: "India (national)" },
+  ],
+  plivo: [
+    { e164: "+91 80 4568 1190", type: "local", city: "Bengaluru" },
+    { e164: "+91 11 4733 2810", type: "local", city: "Delhi" },
+  ],
+  vobiz: [
+    { e164: "+91 80 6911 2045", type: "local", city: "Bengaluru" },
+    { e164: "+91 1800 890 1123", type: "toll_free", city: "India (national)" },
+  ],
+  twilio: [{ e164: "+1 415 555 0132", type: "local", city: "San Francisco" }],
+  smartflo: [{ e164: "+91 22 6911 0042", type: "local", city: "Mumbai" }, { e164: "+91 40 4920 3381", type: "local", city: "Hyderabad" }],
+};
+
+/* ----------------------------------------------------------------- */
 /* Connections                                                        */
 /* ----------------------------------------------------------------- */
 
-export type ConnectionKind = "pi" | "sip" | "private_sip" | "app_wss";
+export type ConnectionKind = "pi" | "provider" | "sip" | "private_sip" | "app_wss";
 export type NetworkPath = "ipsec" | "leased_line";
 export type ConnectionStatus = "submitted" | "setting_up" | "certifying" | "live";
 export type Codec = "PCMA" | "G729";
@@ -307,6 +439,8 @@ export type PublicSip = {
 export type AppScenario = { id: string; scenario: string; subType: string; agentId?: string };
 export type AppWss = { org: string; vertical: string; scenarios: AppScenario[] };
 
+export type ProviderAccount = { provider: ProviderId; ref: string; setupDone: boolean };
+
 export type PlatformDetails = { sipIp?: string; dnis?: string; mediaRange?: string; tunnelPeer?: string; authKeyId?: string };
 
 export type VoiceConnection = {
@@ -315,6 +449,7 @@ export type VoiceConnection = {
   name: string;
   createdOn: string;
   status: ConnectionStatus;
+  account?: ProviderAccount;
   trunk?: PublicSip;
   sip?: PrivateSip;
   app?: AppWss;
@@ -342,6 +477,7 @@ export const SIP_AUTH_LABEL: Record<SipAuthMode, string> = { ip: "IP allowlist",
 
 export const CONNECTION_KIND_LABEL: Record<ConnectionKind, string> = {
   pi: "Rented numbers",
+  provider: "Provider account",
   sip: "SIP trunk",
   private_sip: "Private SIP trunk",
   app_wss: "WebSocket",
@@ -400,6 +536,7 @@ export const gatesPassed = (c: VoiceConnection) => GATES.filter((g) => c.gates[g
 export function connectionSummary(c: VoiceConnection): string {
   switch (c.kind) {
     case "pi": return "Rented from Pi Commerce";
+    case "provider": return `${c.account ? PROVIDERS[c.account.provider].name : "Provider"} account`;
     case "sip": return `SIP trunk · ${c.trunk?.carrier ?? "carrier"}`;
     case "app_wss": return "WebSocket · app and web calling";
     default: return `${CONNECTION_KIND_LABEL.private_sip} · ${c.sip?.path === "leased_line" ? "Leased line" : "IPsec tunnel"}`;
@@ -410,6 +547,7 @@ export function connectionSummary(c: VoiceConnection): string {
 export function sourceLabel(n: VoiceNumber, c?: VoiceConnection): string {
   if (!c) return "-";
   if (c.kind === "pi") return "Rented from Pi Commerce";
+  if (c.kind === "provider" && c.account) return PROVIDERS[c.account.provider].name;
   return c.name;
 }
 
@@ -422,6 +560,10 @@ export function capabilities(n: VoiceNumber, c?: VoiceConnection): Capabilities 
   if (!c) return { ...base, keypad: false, transfer: false, flows: false };
   switch (c.kind) {
     case "pi": return { ...base, keypad: true, transfer: true, flows: true };
+    case "provider": {
+      const p = c.account ? PROVIDERS[c.account.provider] : undefined;
+      return { ...base, keypad: !!p?.keypad, transfer: !!p?.transfer, flows: true };
+    }
     case "sip": return { ...base, keypad: true, transfer: true, flows: true };
     case "private_sip": return { ...base, keypad: true, transfer: false, flows: true };
     default: return { ...base, keypad: false, transfer: false, flows: false };
@@ -628,14 +770,11 @@ export const SEED_CONNECTIONS: VoiceConnection[] = [
   { id: PI_CONNECTION, kind: "pi", name: "Pi Commerce numbers", createdOn: "-", status: "live", ...BYOT_DEFAULTS },
   {
     id: "vc_exotel",
-    kind: "sip",
-    name: "Exotel SIP trunk",
+    kind: "provider",
+    name: "Exotel Mumbai",
     createdOn: "12 Mar 2026",
     status: "live",
-    trunk: {
-      carrier: "Exotel vSIP", trunkId: "trk_EX3M1", inbound: true, outbound: true, address: "acmecorp1.vsip.exotel.com", port: 5061,
-      transport: "tls", auth: "digest", username: "acmecorp1", carrierIps: [], srtp: true, health: "ready",
-    },
+    account: { provider: "exotel", ref: "acmecorp1 · api.in.exotel.com", setupDone: true },
     ...BYOT_DEFAULTS,
   },
   {

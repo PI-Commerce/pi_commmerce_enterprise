@@ -1,14 +1,14 @@
 import { useState } from "react";
 import { toast } from "sonner";
 import {
-  ArrowLeftRight, Check, Copy, Grid3x3, Loader2, Lock, Map as MapIcon, Network, PhoneIncoming, PhoneOutgoing, Smartphone, X,
+  ArrowLeftRight, Check, Copy, Grid3x3, Loader2, Lock, Map as MapIcon, Network, PhoneIncoming, PhoneOutgoing, Server, Smartphone, X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
-  STATUS_LABEL, gatesPassed, GATES,
-  type Capabilities, type ConnectionKind, type HealthTone, type VoiceConnection,
+  PROVIDERS, STATUS_LABEL, gatesPassed, GATES,
+  type Capabilities, type ConnectionKind, type HealthTone, type ProviderId, type VoiceConnection,
 } from "@/lib/voice-numbers";
 import { PHASE_LABEL, setPhaseLabels, usePhaseLabels, type Phase } from "@/lib/voice-phases";
 
@@ -44,8 +44,19 @@ export function ConnectionStatusBadge({ c }: { c: VoiceConnection }) {
   return <HealthBadge tone="muted" label={STATUS_LABEL[c.status]} />;
 }
 
+/** Monogram tile for a telephony provider. */
+export function ProviderMark({ provider, small }: { provider: ProviderId; small?: boolean }) {
+  const p = PROVIDERS[provider];
+  return (
+    <span className={cn("grid shrink-0 place-items-center rounded-lg font-semibold", p.tint, small ? "h-6 w-6 text-[10px]" : "h-8 w-8 text-[12px]")} aria-hidden>
+      {p.name.slice(0, 2)}
+    </span>
+  );
+}
+
 const KIND_ICON: Record<ConnectionKind, React.ComponentType<{ className?: string }>> = {
   pi: Grid3x3,
+  provider: Server,
   sip: Network,
   private_sip: Lock,
   app_wss: Smartphone,
@@ -53,14 +64,16 @@ const KIND_ICON: Record<ConnectionKind, React.ComponentType<{ className?: string
 
 const KIND_TINT: Record<ConnectionKind, string> = {
   pi: "bg-foreground text-background",
+  provider: "bg-secondary text-foreground",
   sip: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
   private_sip: "bg-indigo-500/10 text-indigo-700 dark:text-indigo-300",
   app_wss: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
 };
 
-/** Icon tile for a connection. */
+/** Icon tile for a connection. Provider accounts show the provider's monogram. */
 export function ConnectionMark({ kind, conn, small }: { kind?: ConnectionKind; conn?: VoiceConnection; small?: boolean }) {
   const k = conn?.kind ?? kind ?? "sip";
+  if (k === "provider" && conn?.account) return <ProviderMark provider={conn.account.provider} small={small} />;
   const Icon = KIND_ICON[k];
   return (
     <span className={cn("grid shrink-0 place-items-center rounded-lg", KIND_TINT[k], small ? "h-6 w-6" : "h-8 w-8")} aria-hidden>
