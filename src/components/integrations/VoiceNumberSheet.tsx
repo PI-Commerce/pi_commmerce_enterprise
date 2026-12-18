@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "@tanstack/react-router";
 import { toast } from "sonner";
 import {
-  AlertTriangle, Bot as BotIcon, ChevronRight, ExternalLink, GitBranch, Info, PhoneCall, PhoneForwarded, PhoneIncoming, PhoneOutgoing,
+  AlertTriangle, Bot as BotIcon, ChevronDown, ChevronRight, ExternalLink, GitBranch, Info, PhoneCall, PhoneForwarded, PhoneIncoming, PhoneOutgoing,
   ShieldAlert, Trash2, Users,
 } from "lucide-react";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { cn } from "@/lib/utils";
 import {
   NUMBER_TYPE_LABEL, OUTSIDE_LABEL, PROVIDERS, RENEWAL_GRACE_DAYS, REPUTATION_LABEL, WEEKDAYS, agentById, agentsCallingFrom, answerRate,
-  capabilities, compactE164, connectionSummary, formatInr, healthIssues, makesOutgoing, pct, sourceLabel, takesIncoming, voiceAgentOptions,
+  capabilities, compactE164, connectionSummary, formatDays, formatInr, healthIssues, makesOutgoing, pct, sourceLabel, takesIncoming, voiceAgentOptions,
   type AnswerMode, type NumberAnswer, type OutsideHours, type VoiceConnection, type VoiceNumber, type VoiceNumberUse,
 } from "@/lib/voice-numbers";
 import {
@@ -118,7 +118,7 @@ export function VoiceNumberSheet({ number, onClose, onOpenConnection, onTest }: 
                     </Field>
                   </Block>
 
-                  {takesIncoming(d) && <AnswerBlock n={d} conn={conn} patchA={patchA} transfer={caps.transfer} />}
+                  {takesIncoming(d) && <AnswerBlock key={d.id} n={d} conn={conn} patchA={patchA} transfer={caps.transfer} />}
                   {makesOutgoing(d) && <OutgoingBlock n={d} />}
                   <UsageBlock n={number!} />
                   <SourceBlock n={d} conn={conn} onOpen={() => conn && onOpenConnection(conn.id)} />
@@ -211,6 +211,12 @@ function AnswerBlock({ n, conn, patchA, transfer }: { n: VoiceNumber; conn?: Voi
   const flows = useFlows();
   const agent = agentById(a.agentId);
   const flow = flows.find((f) => f.id === a.flowId);
+  const [more, setMore] = useState(a.teamFirst !== "never" || a.hours === "custom" || a.backup);
+  const handlingSummary = [
+    a.mode === "agent" ? (a.hours === "always" ? "Open 24x7" : `Open ${formatDays(a.days)}, ${a.open} to ${a.close}`) : null,
+    a.mode === "agent" ? (a.teamFirst === "never" ? "Agent answers first" : "Your team rings first") : null,
+    a.backup ? `Backup on: ${a.backupNumber || "no number yet"}` : "Backup off",
+  ].filter(Boolean).join(" · ");
   return (
     <Block title="When someone calls" icon={PhoneIncoming}>
       <Segmented<AnswerMode>
@@ -243,63 +249,6 @@ function AnswerBlock({ n, conn, patchA, transfer }: { n: VoiceNumber; conn?: Voi
             </div>
           </Field>
 
-          <div className="rounded-xl border border-border p-3">
-            <div className="flex items-center justify-between gap-2">
-              <p className="flex items-center gap-1.5 text-[12.5px] font-medium"><Users className="h-3.5 w-3.5 text-muted-foreground" /> Your team answers first</p>
-              <PhaseTag phase="next" />
-            </div>
-            <p className="mt-0.5 text-[11.5px] text-muted-foreground">Ring your team's phone first. If nobody picks up, the agent answers.</p>
-            {transfer ? (
-              <div className="mt-3 space-y-3">
-                <Segmented<NumberAnswer["teamFirst"]>
-                  value={a.teamFirst}
-                  onChange={(teamFirst) => patchA({ teamFirst })}
-                  options={[{ value: "never", label: "Never" }, { value: "hours", label: "In open hours" }, { value: "always", label: "Always" }]}
-                />
-                {a.teamFirst !== "never" && (
-                  <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
-                    Ring <Input value={a.teamNumber ?? ""} onChange={(e) => patchA({ teamNumber: e.target.value })} placeholder="+91 22 6140 9000" className="h-8 w-44 font-mono text-sm" />
-                    for <Input type="number" min={10} max={60} value={a.ringSec} onChange={(e) => patchA({ ringSec: e.target.valueAsNumber })} className="h-8 w-16 text-sm tabular-nums" /> seconds
-                  </div>
-                )}
-              </div>
-            ) : (
-              <p className="mt-2 text-[11.5px] text-warning">Not available on {conn ? connectionSummary(conn) : "this connection"}: it can't hand calls to a person.</p>
-            )}
-          </div>
-
-          <div className="space-y-3">
-            <div className="flex items-center gap-2"><p className="text-[12.5px] font-medium">Open hours</p><PhaseTag phase="next" /></div>
-            <Segmented<NumberAnswer["hours"]> value={a.hours} onChange={(hours) => patchA({ hours })} options={[{ value: "always", label: "24x7" }, { value: "custom", label: "Set hours" }]} />
-            {a.hours === "custom" && (
-              <div className="space-y-3 rounded-lg border border-border bg-secondary/20 p-3">
-                <div className="flex flex-wrap gap-1.5">
-                  {WEEKDAYS.map((day) => {
-                    const on = a.days.includes(day.id);
-                    return (
-                      <button key={day.id} type="button" aria-pressed={on} onClick={() => patchA({ days: on ? a.days.filter((x) => x !== day.id) : [...a.days, day.id] })}
-                        className={cn("h-8 w-11 rounded-md border text-[12px] font-medium", on ? "border-foreground bg-foreground text-background" : "border-border bg-background text-muted-foreground")}>
-                        {day.short}
-                      </button>
-                    );
-                  })}
-                </div>
-                <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
-                  <Input type="time" value={a.open} onChange={(e) => patchA({ open: e.target.value })} className="h-9 w-32 text-sm" aria-label="Opens at" /> to
-                  <Input type="time" value={a.close} onChange={(e) => patchA({ close: e.target.value })} className="h-9 w-32 text-sm" aria-label="Closes at" />
-                  <span className="text-[11.5px]">IST</span>
-                </div>
-                <Field label="Outside open hours">
-                  <Select value={a.outside} onValueChange={(v) => patchA({ outside: v as OutsideHours })}>
-                    <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
-                    <SelectContent>{(Object.keys(OUTSIDE_LABEL) as OutsideHours[]).map((k) => <SelectItem key={k} value={k} className="text-sm">{OUTSIDE_LABEL[k]}</SelectItem>)}</SelectContent>
-                  </Select>
-                  {a.outside === "message" && <Textarea value={a.outsideMessage} onChange={(e) => patchA({ outsideMessage: e.target.value })} rows={2} className="mt-2 text-sm" />}
-                  {a.outside === "forward" && <Input value={a.forwardTo ?? ""} onChange={(e) => patchA({ forwardTo: e.target.value })} placeholder="+91 22 6140 9000" className="mt-2 h-9 font-mono text-sm" />}
-                </Field>
-              </div>
-            )}
-          </div>
         </div>
       )}
 
@@ -328,18 +277,92 @@ function AnswerBlock({ n, conn, patchA, transfer }: { n: VoiceNumber; conn?: Voi
 
       {a.mode === "none" && <Note icon={Info}>Calls to this number aren't answered. Pick an agent or a call flow.</Note>}
 
-      <div className={cn("rounded-xl border p-3", a.backup ? "border-warning/40 bg-warning/5" : "border-border")}>
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="flex items-center gap-1.5 text-[12.5px] font-medium"><ShieldAlert className="h-3.5 w-3.5 text-muted-foreground" /> Backup mode <PhaseTag phase="next" /></p>
-            <p className="mt-0.5 text-[11.5px] text-muted-foreground">If something goes wrong, send every call straight to a backup number, skipping the agent and flow.</p>
+      <div className="rounded-xl border border-border">
+        <button type="button" onClick={() => setMore(!more)} aria-expanded={more} className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left">
+          <span className="min-w-0">
+            <span className="block text-[12.5px] font-medium">More call handling</span>
+            <span className="block truncate text-[11.5px] text-muted-foreground">{handlingSummary}</span>
+          </span>
+          <ChevronDown className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", more && "rotate-180")} />
+        </button>
+        {more && (
+          <div className="space-y-5 border-t border-border p-3">
+            {a.mode === "agent" && (
+              <>
+                  <div className="rounded-xl border border-border p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="flex items-center gap-1.5 text-[12.5px] font-medium"><Users className="h-3.5 w-3.5 text-muted-foreground" /> Your team answers first</p>
+                      <PhaseTag phase="next" />
+                    </div>
+                    <p className="mt-0.5 text-[11.5px] text-muted-foreground">Ring your team's phone first. If nobody picks up, the agent answers.</p>
+                    {transfer ? (
+                      <div className="mt-3 space-y-3">
+                        <Segmented<NumberAnswer["teamFirst"]>
+                          value={a.teamFirst}
+                          onChange={(teamFirst) => patchA({ teamFirst })}
+                          options={[{ value: "never", label: "Never" }, { value: "hours", label: "In open hours" }, { value: "always", label: "Always" }]}
+                        />
+                        {a.teamFirst !== "never" && (
+                          <div className="flex flex-wrap items-center gap-2 text-[12.5px] text-muted-foreground">
+                            Ring <Input value={a.teamNumber ?? ""} onChange={(e) => patchA({ teamNumber: e.target.value })} placeholder="+91 22 6140 9000" className="h-8 w-44 font-mono text-sm" />
+                            for <Input type="number" min={10} max={60} value={a.ringSec} onChange={(e) => patchA({ ringSec: e.target.valueAsNumber })} className="h-8 w-16 text-sm tabular-nums" /> seconds
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-[11.5px] text-warning">Not available on {conn ? connectionSummary(conn) : "this connection"}: it can't hand calls to a person.</p>
+                    )}
+                  </div>
+
+                  <div className="space-y-3">
+                    <div className="flex items-center gap-2"><p className="text-[12.5px] font-medium">Open hours</p><PhaseTag phase="next" /></div>
+                    <Segmented<NumberAnswer["hours"]> value={a.hours} onChange={(hours) => patchA({ hours })} options={[{ value: "always", label: "24x7" }, { value: "custom", label: "Set hours" }]} />
+                    {a.hours === "custom" && (
+                      <div className="space-y-3 rounded-lg border border-border bg-secondary/20 p-3">
+                        <div className="flex flex-wrap gap-1.5">
+                          {WEEKDAYS.map((day) => {
+                            const on = a.days.includes(day.id);
+                            return (
+                              <button key={day.id} type="button" aria-pressed={on} onClick={() => patchA({ days: on ? a.days.filter((x) => x !== day.id) : [...a.days, day.id] })}
+                                className={cn("h-8 w-11 rounded-md border text-[12px] font-medium", on ? "border-foreground bg-foreground text-background" : "border-border bg-background text-muted-foreground")}>
+                                {day.short}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="flex items-center gap-2 text-[12.5px] text-muted-foreground">
+                          <Input type="time" value={a.open} onChange={(e) => patchA({ open: e.target.value })} className="h-9 w-32 text-sm" aria-label="Opens at" /> to
+                          <Input type="time" value={a.close} onChange={(e) => patchA({ close: e.target.value })} className="h-9 w-32 text-sm" aria-label="Closes at" />
+                          <span className="text-[11.5px]">IST</span>
+                        </div>
+                        <Field label="Outside open hours">
+                          <Select value={a.outside} onValueChange={(v) => patchA({ outside: v as OutsideHours })}>
+                            <SelectTrigger className="h-9 text-sm"><SelectValue /></SelectTrigger>
+                            <SelectContent>{(Object.keys(OUTSIDE_LABEL) as OutsideHours[]).map((k) => <SelectItem key={k} value={k} className="text-sm">{OUTSIDE_LABEL[k]}</SelectItem>)}</SelectContent>
+                          </Select>
+                          {a.outside === "message" && <Textarea value={a.outsideMessage} onChange={(e) => patchA({ outsideMessage: e.target.value })} rows={2} className="mt-2 text-sm" />}
+                          {a.outside === "forward" && <Input value={a.forwardTo ?? ""} onChange={(e) => patchA({ forwardTo: e.target.value })} placeholder="+91 22 6140 9000" className="mt-2 h-9 font-mono text-sm" />}
+                        </Field>
+                      </div>
+                    )}
+                  </div>
+              </>
+            )}
+            <div className={cn("rounded-xl border p-3", a.backup ? "border-warning/40 bg-warning/5" : "border-border")}>
+              <div className="flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="flex items-center gap-1.5 text-[12.5px] font-medium"><ShieldAlert className="h-3.5 w-3.5 text-muted-foreground" /> Backup mode <PhaseTag phase="next" /></p>
+                  <p className="mt-0.5 text-[11.5px] text-muted-foreground">If something goes wrong, send every call straight to a backup number, skipping the agent and flow.</p>
+                </div>
+                <button type="button" role="switch" aria-checked={a.backup} onClick={() => patchA({ backup: !a.backup })}
+                  className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors", a.backup ? "bg-warning" : "bg-muted-foreground/30")}>
+                  <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all", a.backup ? "left-[18px]" : "left-0.5")} />
+                </button>
+              </div>
+              {a.backup && <Input value={a.backupNumber ?? ""} onChange={(e) => patchA({ backupNumber: e.target.value })} placeholder="+91 22 6140 9000" className="mt-3 h-9 font-mono text-sm" />}
+            </div>
           </div>
-          <button type="button" role="switch" aria-checked={a.backup} onClick={() => patchA({ backup: !a.backup })}
-            className={cn("relative h-5 w-9 shrink-0 rounded-full transition-colors", a.backup ? "bg-warning" : "bg-muted-foreground/30")}>
-            <span className={cn("absolute top-0.5 h-4 w-4 rounded-full bg-white transition-all", a.backup ? "left-[18px]" : "left-0.5")} />
-          </button>
-        </div>
-        {a.backup && <Input value={a.backupNumber ?? ""} onChange={(e) => patchA({ backupNumber: e.target.value })} placeholder="+91 22 6140 9000" className="mt-3 h-9 font-mono text-sm" />}
+        )}
       </div>
 
       {conn?.kind === "private_sip" && (

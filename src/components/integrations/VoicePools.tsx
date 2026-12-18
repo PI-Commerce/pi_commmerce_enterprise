@@ -15,17 +15,17 @@ import { CheckRow, Field, HealthBadge, Note, PhaseTag, Section, Segmented } from
  * take turns with, so no single number is overused. Numbers flagged as spam
  * are skipped, and can be replaced automatically.
  */
-export function VoicePools({ numbers }: { numbers: VoiceNumber[] }) {
+export function VoicePools({ numbers, embedded }: { numbers: VoiceNumber[]; embedded?: boolean }) {
   const pools = usePools();
   const [editing, setEditing] = useState<NumberPool | null>(null);
   const byId = new Map(numbers.map((n) => [n.id, n]));
 
   return (
-    <div className="h-full overflow-y-auto px-8 pb-6">
-      <div className="space-y-6 pb-10">
+    <div className={embedded ? undefined : "h-full overflow-y-auto px-8 pb-6"}>
+      <div className={embedded ? undefined : "space-y-6 pb-10"}>
         <Section
-          title="Number pools"
-          desc="Campaigns and agents dial from a pool. Calls take turns between its numbers and skip any flagged as spam, which keeps pick-up rates up."
+          title="Caller ID pools"
+          desc="Outgoing calls take turns between a pool's numbers and skip any flagged as spam, which keeps pick-up rates up."
           action={
             <div className="flex items-center gap-2">
               <PhaseTag phase="end" />

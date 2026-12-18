@@ -4,49 +4,44 @@ import { PhoneCall, Plus } from "lucide-react";
 import { AppShell } from "@/components/app/AppShell";
 import { PageTabs } from "@/components/app/Tabs";
 import { Button } from "@/components/ui/button";
-import { VoiceOverview } from "@/components/integrations/VoiceOverview";
 import { VoiceNumbers } from "@/components/integrations/VoiceNumbers";
 import { VoiceNumberSheet } from "@/components/integrations/VoiceNumberSheet";
-import { VoicePools } from "@/components/integrations/VoicePools";
 import { VoiceConnections, VoiceConnectionSheet } from "@/components/integrations/VoiceConnections";
 import { VoiceAddNumbersDialog, VoiceConnectDialog, type ConnectStart } from "@/components/integrations/VoiceConnectDialog";
 import { VoiceGetNumberDialog, type GetNumberPath } from "@/components/integrations/VoiceGetNumberDialog";
 import { VoiceTestDialog } from "@/components/integrations/VoiceTestDialog";
 import { VoiceCallLog } from "@/components/integrations/VoiceCallLog";
 import { PhaseLegend, PhaseSwitch, PhaseTag } from "@/components/integrations/VoiceParts";
-import { usePools, useVoiceConnections, useVoiceNumbers } from "@/lib/voice-store";
+import { useVoiceConnections, useVoiceNumbers } from "@/lib/voice-store";
 
-type Tab = "overview" | "numbers" | "pools" | "connections" | "calls";
+type Tab = "numbers" | "connections" | "calls";
 type Search = { tab?: Tab; number?: string };
 
 export const Route = createFileRoute("/channels/voice")({
   component: VoiceManage,
   validateSearch: (s: Record<string, unknown>): Search => ({
-    tab: typeof s.tab === "string" && ["overview", "numbers", "pools", "connections", "calls"].includes(s.tab) ? (s.tab as Tab) : undefined,
+    tab: s.tab === "connections" || s.tab === "calls" ? s.tab : s.tab ? "numbers" : undefined,
     number: typeof s.number === "string" ? s.number : undefined,
   }),
   head: () => ({ meta: [{ title: "Voice · Pi Commerce Enterprise" }] }),
 });
 
 /**
- * Channels -> Voice. Everything about phone numbers, for someone who has
- * never set up telephony:
- *  - Overview: a four-step setup guide, ready-made setups, what's connected.
- *  - Numbers: every number and what answers it (agent, call flow, forward).
- *  - Pools: caller IDs that outgoing calls take turns with.
- *  - Connections: Pi Commerce numbers (KYC), provider accounts, internet and
- *    private SIP trunks, app calling.
+ * Channels -> Voice, in three tabs like Sarvam and Bolna:
+ *  - Numbers: a setup guide while setup is incomplete, every number and what
+ *    answers it (agent, call flow, forward), and caller ID pools.
+ *  - Connections: rented numbers (KYC), provider accounts, SIP trunks
+ *    (internet or private) and WebSocket.
  *  - Calls: recent calls and where each ended up.
- * "Get a number" walks through renting, using a provider's number, forwarding
- * an existing number, or connecting a phone system, then who answers and a
- * test call. Call flows (menu IVRs) live in Engage -> Inbound.
+ * "Add number" offers renting a number or bringing your own telephony
+ * (provider account, SIP trunk, WebSocket), then who answers and a test call.
+ * Call flows (menu IVRs) live in Engage -> Inbound.
  */
 function VoiceManage() {
   const search = Route.useSearch();
   const numbers = useVoiceNumbers();
   const connections = useVoiceConnections();
-  const pools = usePools();
-  const [tab, setTab] = useState<Tab>(search.tab ?? "overview");
+  const [tab, setTab] = useState<Tab>(search.tab ?? "numbers");
   const [numberId, setNumberId] = useState<string | null>(null);
   const [connectionId, setConnectionId] = useState<string | null>(null);
   const [getOpen, setGetOpen] = useState(false);
@@ -90,17 +85,13 @@ function VoiceManage() {
               value={tab}
               onChange={setTab}
               tabs={[
-                { id: "overview", label: "Overview" },
                 { id: "numbers", label: "Numbers", count: numbers.length },
-                { id: "pools", label: "Pools", count: pools.length },
                 { id: "connections", label: "Connections", count: connections.length },
                 { id: "calls", label: "Calls" },
               ]}
             />
             <div className="hidden pb-2 lg:block">
-              {tab === "overview" && <PhaseTag phase="instant" />}
               {tab === "numbers" && <PhaseTag phase="now" />}
-              {tab === "pools" && <PhaseTag phase="end" />}
               {tab === "connections" && <PhaseTag phase="now" />}
               {tab === "calls" && <PhaseTag phase="instant" />}
             </div>
@@ -108,11 +99,7 @@ function VoiceManage() {
         </div>
 
         <div className="min-h-0 flex-1">
-          {tab === "overview" && (
-            <VoiceOverview numbers={numbers} connections={connections} onGetNumber={getNumber} onOpenTab={setTab} onTest={() => setTestFor({ numberId: null })} />
-          )}
-          {tab === "numbers" && <VoiceNumbers numbers={numbers} onOpen={openNumber} onAdd={() => getNumber()} />}
-          {tab === "pools" && <VoicePools numbers={numbers} />}
+          {tab === "numbers" && <VoiceNumbers numbers={numbers} onOpen={openNumber} onAdd={() => getNumber()} onTest={() => setTestFor({ numberId: null })} />}
           {tab === "connections" && (
             <VoiceConnections connections={connections} numbers={numbers} onOpen={openConnection} onAdd={(k) => connect(k === "app" ? "app" : "sip_pick")} onGetNumber={() => getNumber("rent")} onConnectProvider={() => getNumber("provider")} />
           )}

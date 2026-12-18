@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import {
-  Bot as BotIcon, CheckCircle2, ChevronRight, FlaskConical, GitBranch, Hash, PhoneForwarded, PhoneIncoming, Plus, Search, ShieldAlert, Undo2,
+  ArrowRight, Bot as BotIcon, Check, CheckCircle2, ChevronRight, FlaskConical, GitBranch, Hash, PhoneForwarded, PhoneIncoming, Plus, Search, ShieldAlert, Undo2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -9,20 +9,23 @@ import {
   NUMBER_TYPE_LABEL, agentById, answerRate, capabilities, healthIssues, makesOutgoing, pct, sourceLabel, takesIncoming,
   type VoiceNumber,
 } from "@/lib/voice-numbers";
-import { getFlow, getVoiceConnection, usePools } from "@/lib/voice-store";
+import { getFlow, getVoiceConnection, usePools, useTests } from "@/lib/voice-store";
 import { CapabilityBadges, ConnectionMark, HealthBadge, PhaseTag, Section } from "@/components/integrations/VoiceParts";
+import { VoicePools } from "@/components/integrations/VoicePools";
 
 type Filter = "all" | "incoming" | "outgoing" | "attention";
 
 /**
- * Channels -> Voice -> Numbers. Every number in the workspace, wherever it
- * comes from: what answers it, where it comes from, what it can do, which
- * pools dial from it, health and volume. Clicking a row opens the number.
+ * Channels -> Voice -> Numbers. A setup guide while setup is incomplete,
+ * then every number in the workspace, wherever it comes from: what answers
+ * it, what it can do, which pools dial from it, health and volume. Caller ID
+ * pools sit below. Clicking a row opens the number.
  */
-export function VoiceNumbers({ numbers, onOpen, onAdd }: {
+export function VoiceNumbers({ numbers, onOpen, onAdd, onTest }: {
   numbers: VoiceNumber[];
   onOpen: (id: string) => void;
   onAdd: () => void;
+  onTest: () => void;
 }) {
   const [q, setQ] = useState("");
   const [filter, setFilter] = useState<Filter>("all");
@@ -46,6 +49,7 @@ export function VoiceNumbers({ numbers, onOpen, onAdd }: {
   return (
     <div className="h-full overflow-y-auto px-8 pb-6">
       <div className="space-y-8 pb-10">
+        <SetupGuide numbers={numbers} onAdd={onAdd} onTest={onTest} onShowUnanswered={() => setFilter("attention")} />
         <Section title="Last 7 days" desc="Across every number in this workspace.">
           <div className="grid grid-cols-2 gap-x-6 gap-y-6 rounded-xl border border-border bg-card px-6 py-5 sm:grid-cols-4">
             <Stat icon={Hash} label="Numbers" value={`${numbers.length}`} sub={`${numbers.filter(takesIncoming).length} take calls · ${numbers.filter(makesOutgoing).length} call out`} />
@@ -60,7 +64,7 @@ export function VoiceNumbers({ numbers, onOpen, onAdd }: {
           desc="Each number shows what answers it. Open one to change its agent or call flow, hours, team-first ringing and caller ID use."
           action={
             <Button size="sm" onClick={onAdd} className="h-7 gap-1 text-[11.5px]">
-              <Plus className="h-3 w-3" /> Get a number
+              <Plus className="h-3 w-3" /> Add number
             </Button>
           }
         >
@@ -106,7 +110,41 @@ export function VoiceNumbers({ numbers, onOpen, onAdd }: {
             </div>
           )}
         </Section>
+
+        <VoicePools numbers={numbers} embedded />
       </div>
+    </div>
+  );
+}
+
+/** Four steps to a working number. Shown only until all four are done. */
+function SetupGuide({ numbers, onAdd, onTest, onShowUnanswered }: {
+  numbers: VoiceNumber[]; onAdd: () => void; onTest: () => void; onShowUnanswered: () => void;
+}) {
+  const tests = useTests();
+  const incoming = numbers.filter(takesIncoming);
+  const unanswered = incoming.filter((n) => n.answer.mode === "none").length;
+  const live = incoming.filter((n) => n.status === "active" && n.answer.mode !== "none").length;
+  const steps = [
+    { done: numbers.length > 0, label: "Add a number", cta: "Add number", go: onAdd },
+    { done: incoming.length > 0 && unanswered === 0, label: unanswered ? `Choose who answers (${unanswered} left)` : "Choose who answers", cta: "Show them", go: onShowUnanswered },
+    { done: tests.length > 0, label: "Place a test call", cta: "Test call", go: onTest },
+    { done: live > 0, label: "Go live", cta: "Add number", go: onAdd },
+  ];
+  if (steps.every((x) => x.done)) return null;
+  const next = steps.find((x) => !x.done)!;
+  return (
+    <div className="flex flex-wrap items-center gap-x-5 gap-y-3 rounded-xl border border-border bg-card px-4 py-3">
+      <p className="text-[12.5px] font-semibold">Set up voice</p>
+      {steps.map((x, i) => (
+        <span key={x.label} className={cn("inline-flex items-center gap-1.5 text-[12px]", x.done ? "text-muted-foreground" : "text-foreground")}>
+          <span className={cn("grid h-4 w-4 place-items-center rounded-full border text-[9.5px]", x.done ? "border-success bg-success text-white" : "border-foreground/40")}>
+            {x.done ? <Check className="h-2.5 w-2.5" /> : i + 1}
+          </span>
+          {x.label}
+        </span>
+      ))}
+      <Button size="sm" onClick={next.go} className="ml-auto h-7 gap-1 text-[11.5px]">{next.cta} <ArrowRight className="h-3 w-3" /></Button>
     </div>
   );
 }
