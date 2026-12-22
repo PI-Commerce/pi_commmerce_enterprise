@@ -40,6 +40,7 @@ import {
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 
 import { DeveloperApiKeys } from "@/components/settings/DeveloperApiKeys";
+import { CreditLineCallback } from "@/components/developer/CreditLineCallback";
 import {
   CHANNEL_EVENTS, WEBHOOK_CHANNEL_LABEL, generateAuthToken, maskToken,
   type Webhook as WebhookRow, type WebhookChannel, type WebhookScope,
@@ -54,6 +55,7 @@ export function ApisAndWebhooks() {
     <div className="space-y-8">
       <DeveloperApiKeys />
       <ChannelWebhooks />
+      <CreditLineCallback />
     </div>
   );
 }
