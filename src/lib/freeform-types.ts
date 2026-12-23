@@ -17,6 +17,8 @@
  * are properties of the container message, not messages themselves.
  */
 
+import { flowById, flowFields, getFlowForms } from "./flow-forms-seed";
+
 export type FreeformStatus = "draft" | "ready";
 
 /** Kinds owned by the freeform builder (rendered by FreeformNode). Logic nodes
@@ -67,7 +69,7 @@ export const FREEFORM_SERIAL_PREFIX: Record<FreeformNodeKind, string> = {
  *  - "quick_reply"  -  up to 3 tap-to-reply buttons (label ≤20 chars).
  *  - "cta_url"  -  exactly one URL button (label ≤20 chars, valid URL).
  *  We model both as a single Buttons block with a `mode` toggle. */
-export type ButtonsMode = "quick_reply" | "cta_url";
+export type ButtonsMode = "quick_reply" | "cta_url" | "flow";
 
 export type QuickReplyButton = { id: string; label: string };
 /** URL button.
@@ -75,11 +77,30 @@ export type QuickReplyButton = { id: string; label: string };
  *  Pi Commerce shortens the link through its tracking domain and logs every tap
  *  so a freeform step can advance on click. When explicitly false, the raw URL
  *  is dispatched and the step falls back to advancing on delivered. */
-export type UrlButton = { id: string; label: string; url: string; clickTracking?: boolean };
+export type UrlButton = {
+  id: string;
+  label: string;
+  url: string;
+  clickTracking?: boolean;
+};
+
+/** Flow CTA. Meta sends this as `interactive.type: "flow"` with a single
+ *  `flow_cta` label — so it is a message *mode*, not an extra button: a message
+ *  carries exactly one `interactive.type`, which is why a Flow CTA can never
+ *  sit alongside quick replies or a URL button. */
+export type FlowCtaButton = {
+  id: string;
+  label: string;
+  /** The mirrored Flow Form this opens (see flow-forms-seed). */
+  flowId?: string;
+  /** `flow_action_payload.screen`; defaults to the Flow's entry screen. */
+  flowScreenId?: string;
+};
 
 export type ButtonsBlock =
   | { mode: "quick_reply"; buttons: QuickReplyButton[] }
-  | { mode: "cta_url"; button: UrlButton };
+  | { mode: "cta_url"; button: UrlButton }
+  | { mode: "flow"; button: FlowCtaButton };
 
 /** Meta limits  -  single source of truth referenced by config panel + validation. */
 export const META_LIMITS = {
@@ -94,6 +115,7 @@ export const META_LIMITS = {
   listRowDescription: 72,
   buttonLabel: 20, // Meta button label limit (both quick reply & CTA)
   maxQuickReplyButtons: 3,
+  flowCtaLabel: 30, // Meta advises <=30 chars, no emoji, on a Flow CTA
 } as const;
 
 /* -------------------------------- Node config ------------------------------- */
@@ -125,7 +147,7 @@ export type FreeformNodeConfig = {
   // above because Meta's interactive spec maps SPM `body.text` and MPM
   // `body.text`, `header.text`, `footer.text` to the same shape.
   productRetailerId?: string; // SPM — picks a single catalog item by retailer_id
-  productSetId?: string;      // MPM — picks a product set (list of items)
+  productSetId?: string; // MPM — picks a product set (list of items)
 
   // Delay (pure control flow, no message out). The runtime pauses the lead's
   // position in the workflow for `delayValue` of `delayUnit` before firing the
@@ -251,7 +273,103 @@ const EXAMPLE_TESTDRIVE_EDGES: FreeformEdgeRecord[] = [
   { id: "e6", source: "n_list_1", target: "end", sourceHandle: "row_r_pm" },
 ];
 
+/**
+ * A conversational flow that hands off to a Flow Form.
+ *
+ * The contrast with the test-drive example above is the point: that one asks
+ * for a slot with a List, which is fine for three options and nothing else.
+ * This one greets in chat, then opens "Book a Service Slot" — a real form with
+ * a date picker, a pincode and free-text notes — because the ask is richer than
+ * a list can carry. Chat for the conversation, a Flow Form for the data entry.
+ */
+const EXAMPLE_SERVICE_NODES: FreeformNodeRecord[] = [
+  {
+    id: "start",
+    type: "freeform",
+    position: { x: 0, y: 60 },
+    data: { kind: "start", title: "Start", locked: true, valid: true },
+  },
+  {
+    id: "n_text_1",
+    type: "freeform",
+    position: { x: 240, y: 60 },
+    data: {
+      kind: "text",
+      title: "Greet",
+      serial: "text_1",
+      valid: true,
+      config: {
+        text: "Hi {{name}}, your {{appliance}} is due for a service visit. Want to book a slot now?",
+        buttonsBlock: {
+          mode: "quick_reply",
+          buttons: [
+            { id: "book", label: "Book a slot" },
+            { id: "later", label: "Maybe later" },
+          ],
+        },
+      },
+    },
+  },
+  {
+    id: "n_flow_1",
+    type: "freeform",
+    position: { x: 560, y: 60 },
+    data: {
+      kind: "text",
+      title: "Service slot form",
+      serial: "text_2",
+      valid: true,
+      config: {
+        text: "Great. Tap below to pick a date and time — it takes under a minute.",
+        buttonsBlock: {
+          mode: "flow",
+          button: {
+            id: "slot_form",
+            label: "Pick a slot",
+            flowId: "1284907361204858",
+            flowScreenId: "SLOT",
+          },
+        },
+      },
+    },
+  },
+  {
+    id: "end",
+    type: "freeform",
+    position: { x: 880, y: 60 },
+    data: { kind: "end", title: "End", locked: true, valid: true },
+  },
+];
+const EXAMPLE_SERVICE_EDGES: FreeformEdgeRecord[] = [
+  { id: "e1", source: "start", target: "n_text_1" },
+  {
+    id: "e2",
+    source: "n_text_1",
+    target: "n_flow_1",
+    sourceHandle: "btn_book",
+  },
+  { id: "e3", source: "n_text_1", target: "end", sourceHandle: "btn_later" },
+  {
+    id: "e4",
+    source: "n_flow_1",
+    target: "end",
+    sourceHandle: "btn_slot_form",
+  },
+];
+
 export const SEED_FREEFORM_WORKFLOWS: FreeformWorkflowRow[] = [
+  {
+    id: "ff_service_slot_booking",
+    name: "Service Visit Booking",
+    description:
+      "Greet in chat, then collect the visit details in a Flow Form.",
+    status: "ready",
+    lastModified: "2026-12-19T11:20:00+05:30",
+    createdAt: "2026-12-05T10:00:00+05:30",
+    usedInCampaigns: 0,
+    nodes: EXAMPLE_SERVICE_NODES,
+    edges: EXAMPLE_SERVICE_EDGES,
+  },
   {
     id: "ff_pre_book_test_drive",
     name: "Pre-book & Test Drive Interest",
@@ -474,9 +592,17 @@ export function getBranchOutputs(
     if (cfg.buttonsBlock.mode === "quick_reply") {
       for (const b of cfg.buttonsBlock.buttons)
         out.push({ id: `btn_${b.id}`, label: b.label || "Untitled" });
-    } else {
+    } else if (cfg.buttonsBlock.mode === "cta_url") {
       const b = cfg.buttonsBlock.button;
       out.push({ id: `btn_${b.id}`, label: b.label || "URL" });
+    } else {
+      // Flow CTA. The handle hangs off the button, exactly like a quick reply
+      // or a URL CTA — the lead taps it, fills the form, and the submission
+      // (Meta's `nfm_reply`) is what advances the step. Deliberately NOT the
+      // catalog node's named-branch pair: a catalog message has no button to
+      // carry a handle, which is the only reason that node names its branches.
+      const b = cfg.buttonsBlock.button;
+      out.push({ id: `btn_${b.id}`, label: b.label || "Open form" });
     }
   }
   // Catalog message types expose two explicit branches instead of relying on
@@ -488,7 +614,7 @@ export function getBranchOutputs(
   // many SKUs, per-SKU branches on this node would need parallel fan-out
   // which freeform does not model. Timeout as an explicit branch is deferred.
   if (kind === "product" || kind === "product_list") {
-    out.push({ id: "cart_sent",           label: "Cart sent" });
+    out.push({ id: "cart_sent", label: "Cart sent" });
     out.push({ id: "text_reply_received", label: "Text reply received" });
   }
   return out;
@@ -587,8 +713,7 @@ export function validateFreeformNode(
     case "product_list":
       if (!c.productSetId?.trim())
         return { valid: false, error: "Pick a product set" };
-      if (!c.body?.trim())
-        return { valid: false, error: "Body is required" };
+      if (!c.body?.trim()) return { valid: false, error: "Body is required" };
       if (c.body.length > META_LIMITS.listBody)
         return {
           valid: false,
@@ -608,8 +733,7 @@ export function validateFreeformNode(
     case "delay":
       if (!c.delayValue || c.delayValue <= 0)
         return { valid: false, error: "Delay must be greater than 0" };
-      if (!c.delayUnit)
-        return { valid: false, error: "Pick a delay unit" };
+      if (!c.delayUnit) return { valid: false, error: "Pick a delay unit" };
       return { valid: true };
   }
 }
@@ -664,6 +788,16 @@ export function deriveFreeformOutcomes(
       continue;
     const source = serial || title || kind;
     push(`${serial}.replied`, source);
+    // A Flow CTA's signal is the submitted payload, not a tap — every named
+    // input in the Flow becomes an addressable variable downstream.
+    if (config?.buttonsBlock?.mode === "flow") {
+      const flow = flowById(getFlowForms(), config.buttonsBlock.button.flowId);
+      if (flow) {
+        for (const f of flowFields(flow))
+          push(`${serial}.flow.${f.name}`, source);
+      }
+      continue;
+    }
     if (kind === "list") {
       if (config?.rows?.length) push(`${serial}.selected`, source);
     } else if (kind === "product" || kind === "product_list") {
@@ -845,13 +979,20 @@ function validateButtons(b?: ButtonsBlock): string | undefined {
       if (q.label.length > META_LIMITS.buttonLabel)
         return `Button label exceeds ${META_LIMITS.buttonLabel} chars`;
     }
-  } else {
+  } else if (b.mode === "cta_url") {
     if (!b.button.label.trim()) return "CTA button label is required";
     if (b.button.label.length > META_LIMITS.buttonLabel)
       return `Button label exceeds ${META_LIMITS.buttonLabel} chars`;
     if (!b.button.url.trim()) return "CTA URL is required";
     if (!/^https?:\/\//i.test(b.button.url))
       return "CTA URL must start with http(s)://";
+  } else {
+    // Flow CTA. Meta allows a longer label here than on a quick reply or URL
+    // button (30 vs 20) because it is the message's only interactive element.
+    if (!b.button.flowId?.trim()) return "Pick a Flow Form";
+    if (!b.button.label.trim()) return "CTA button label is required";
+    if (b.button.label.length > META_LIMITS.flowCtaLabel)
+      return `Button label exceeds ${META_LIMITS.flowCtaLabel} chars`;
   }
   return undefined;
 }

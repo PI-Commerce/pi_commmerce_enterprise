@@ -155,7 +155,11 @@ export function FreeformCanvas({
         // ReactFlow renders `label` in-line on the edge path when set.
         ...(label !== undefined && {
           label,
-          labelStyle: { fontSize: 11, fontWeight: 600, fill: "var(--foreground)" },
+          labelStyle: {
+            fontSize: 11,
+            fontWeight: 600,
+            fill: "var(--foreground)",
+          },
           labelBgStyle: { fill: "var(--background)", fillOpacity: 0.9 },
           labelBgPadding: [4, 2] as [number, number],
           labelBgBorderRadius: 4,
@@ -225,7 +229,17 @@ export function FreeformCanvas({
           (n.data as { kind: FreeformNodeKind }).kind,
           (n.data as { config?: FreeformNodeConfig }).config,
         );
-        return `${n.id}:${outs.map((o) => o.id).join(",")}`;
+        // Include config validity: the effect below only applies the wiring
+        // check once the config itself is valid, so a node flipping
+        // invalid -> valid must change this signature. Handle ids alone don't
+        // (a catalog or Flow Form node exposes its branches from the moment it
+        // is dropped), which left a freshly-configured node marked valid with
+        // its branches still dangling.
+        const cfgOk = validateFreeformNode(
+          (n.data as { kind: FreeformNodeKind }).kind,
+          (n.data as { config?: FreeformNodeConfig }).config,
+        ).valid;
+        return `${n.id}:${cfgOk}:${outs.map((o) => o.id).join(",")}`;
       })
       .join("|");
     const edgePart = edges
@@ -263,16 +277,13 @@ export function FreeformCanvas({
             ),
         );
         if (unwired) {
-          const isRow = unwired.id.startsWith("row_");
-          const isCart = unwired.id === "cart_sent";
-          const isText = unwired.id === "text_reply_received";
-          const error = isCart
-            ? "'Cart sent' branch isn't connected"
-            : isText
-              ? "'Text reply received' branch isn't connected"
-              : isRow
-                ? `Row '${unwired.label}' isn't connected`
-                : `Button '${unwired.label}' isn't connected`;
+          // Named branches (catalog, Flow Form) read as branches, not buttons.
+          const NAMED_BRANCHES = new Set(["cart_sent", "text_reply_received"]);
+          const error = NAMED_BRANCHES.has(unwired.id)
+            ? `'${unwired.label}' branch isn't connected`
+            : unwired.id.startsWith("row_")
+              ? `Row '${unwired.label}' isn't connected`
+              : `Button '${unwired.label}' isn't connected`;
           const data = n.data as { valid?: boolean; error?: string };
           if (data.valid === false && data.error === error) return n;
           changed = true;

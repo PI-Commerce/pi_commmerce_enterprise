@@ -18,7 +18,8 @@
 
 import { generateLeads, phoneCsvCell } from "@/lib/analytics-leads";
 import type { RunRow, SankeyNode } from "@/lib/analytics-data";
-import { resolveWaTemplate } from "@/lib/wa-outputs";
+import { resolveWaTemplate, flowButton } from "@/lib/wa-outputs";
+import { flowById, getFlowForms } from "@/lib/flow-forms-seed";
 import { getWorkspaceSession } from "@/lib/waba-store";
 
 export type WaStatus = "Sent" | "Delivered" | "Read" | "Replied" | "Failed";
@@ -51,6 +52,14 @@ export type WaMessage = {
   quickReplyButtonLabel: string | null;
   /** ISO8601 timestamp of the tap. PICOM-7878. */
   quickReplyClickedAt: string | null;
+  /** Flow Form submission (Meta's `nfm_reply`). Set only for templates with a
+   *  FLOW button whose recipient actually finished the form. The submitted
+   *  answers themselves are NOT flattened here — `response_json` is
+   *  variable-width per Flow, so it belongs in the conversation view, not a
+   *  fixed-column message export. */
+  flowName: string | null;
+  /** ISO8601 timestamp of the submission. */
+  flowSubmittedAt: string | null;
   failedAt: string | null;
   lastUpdated: string;
   errorCode: string | null;
@@ -220,6 +229,20 @@ export function buildWaMessages({ run, node }: WaRef, limit = 120): WaMessage[] 
       ? isoFromMinutes(l.updatedDate, sentMin + (delLatency + tapLatency) / 60)
       : null;
 
+    // Flow Form submission (nfm_reply). Only a template with a FLOW button can
+    // produce one, and finishing a form is a heavier ask than a tap, so the
+    // rate sits below the quick-reply rate. Mutually exclusive with a tap — on
+    // such a template the Flow button is the only button.
+    const templateFlow = template ? flowButton(template) : undefined;
+    const flowRoll = r();
+    const didSubmitFlow = !!templateFlow && !didTap && canClick && flowRoll < 0.34;
+    const flowForm = templateFlow ? flowById(getFlowForms(), templateFlow.flowId) : null;
+    const flowName = didSubmitFlow ? (flowForm?.name ?? "Flow Form") : null;
+    const flowLatency = Math.round(300 + r() * 5400);
+    const flowSubmittedAt = didSubmitFlow
+      ? isoFromMinutes(l.updatedDate, sentMin + (delLatency + flowLatency) / 60)
+      : null;
+
     return {
       id: l.id,
       phone: l.phone,
@@ -240,6 +263,8 @@ export function buildWaMessages({ run, node }: WaRef, limit = 120): WaMessage[] 
       urlClickedAt,
       quickReplyButtonLabel,
       quickReplyClickedAt,
+      flowName,
+      flowSubmittedAt,
       failedAt: failed,
       lastUpdated: urlClickedAt ?? failed ?? replied ?? read ?? delivered ?? sent,
       errorCode: err?.code ?? null,
@@ -250,9 +275,10 @@ export function buildWaMessages({ run, node }: WaRef, limit = 120): WaMessage[] 
 }
 
 export function waMessagesToCsv(rows: WaMessage[]): string {
-  // Matches PICOM-6131 + PICOM-7878: 22 columns in the agreed order. Prod
-  // columns kept name for name; interaction signals group together: URL click
-  // triplet right after replied_at, then the quick-reply pair.
+  // Matches PICOM-6131 + PICOM-7878, extended to 24 columns for Flow Forms.
+  // Prod columns kept name for name; interaction signals group together: URL
+  // click triplet right after replied_at, then the quick-reply pair, then the
+  // flow pair.
   const head = [
     "Recipient",
     "Lead ID",
@@ -272,6 +298,8 @@ export function waMessagesToCsv(rows: WaMessage[]): string {
     "url_clicked_at",
     "quick_reply_button_label",
     "quick_reply_clicked_at",
+    "flow_name",
+    "flow_submitted_at",
     "failed_at",
     "Last Updated",
     "error_code",
@@ -296,6 +324,8 @@ export function waMessagesToCsv(rows: WaMessage[]): string {
     m.urlClickedAt ?? "",
     m.quickReplyButtonLabel ?? "",
     m.quickReplyClickedAt ?? "",
+    m.flowName ?? "",
+    m.flowSubmittedAt ?? "",
     m.failedAt ?? "",
     m.lastUpdated,
     m.errorCode ?? "",

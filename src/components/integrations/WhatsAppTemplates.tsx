@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Link } from "@tanstack/react-router";
 import {
   Plus, Search, Type as TypeIcon, Image as ImageIcon, Video, FileText,
   Smile, X, Trash2, Pencil, UploadCloud, Phone, Reply, Workflow, ExternalLink, Check,
@@ -25,6 +26,12 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { ConnectedWaba } from "@/lib/waba-onboarding";
 import { useRegion } from "@/lib/region";
+import {
+  type AvailableFlow,
+  getFlowForms,
+  selectableFlows,
+  subscribeFlowForms,
+} from "@/lib/flow-forms-seed";
 import {
   templatesForWaba, TEMPLATE_CATEGORIES, TEMPLATE_BUTTON_TYPES, BUTTON_TYPE_LABELS,
   MEDIA_HINTS, languageLabel, fillVariables, variableCount,
@@ -231,6 +238,14 @@ function TemplateList({ templates, onCreate, onEdit, onClone, onDelete }: {
                 <span className="flex items-center gap-2">
                   <FormatGlyph format={t.format} />
                   <span className="truncate font-medium text-foreground">{t.name}</span>
+                  {/* An approved template silently breaks if the Flow it opens is
+                     later deprecated in Meta — this is the only place that
+                     external dependency is visible at a glance. */}
+                  {t.buttons?.some((b) => b.type === "Link Flow") && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-ai/30 bg-ai/10 px-1.5 py-0.5 text-[10px] font-medium text-ai" title="Opens a Flow Form">
+                      <Workflow className="h-2.5 w-2.5" /> Flow
+                    </span>
+                  )}
                 </span>
                 <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{languageLabel(t.language)}</span>
               </span>
@@ -394,6 +409,10 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
 }) {
   const { templateLanguages, dialCode } = useRegion();
   const [wabaId] = useState(waba.waba.id);
+  // Flow Forms are WABA-scoped and only Published ones can go on a template
+  // that's headed for review.
+  const allFlows = useSyncExternalStore(subscribeFlowForms, getFlowForms, getFlowForms);
+  const flowForms = useMemo(() => selectableFlows(allFlows, wabaId), [allFlows, wabaId]);
   const [category, setCategory] = useState<TemplateCategory | "">(initial?.category ?? "");
   const [language, setLanguage] = useState(initial?.language ?? "");
   const [name, setName] = useState(initial?.name ?? "");
@@ -857,13 +876,14 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
                         <span className="flex-1">{BUTTON_TYPE_LABELS[t]}</span>
                         {t === "URL" && <span className="text-[10.5px] text-muted-foreground">2 max</span>}
                         {t === "Phone Number" && <span className="text-[10.5px] text-muted-foreground">1 max</span>}
+                        {t === "Link Flow" && <span className="text-[10.5px] text-muted-foreground">1 max</span>}
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
               <p className="mb-3 text-[11px] text-muted-foreground">
-                Create buttons that let customers respond to your message or take action. You can add up to {MAX_TEMPLATE_BUTTONS} buttons (max 1 call button, 2 website buttons). If you add more than three, they appear in a list under "See all options".
+                Create buttons that let customers respond to your message or take action. You can add up to {MAX_TEMPLATE_BUTTONS} buttons (max 1 call button, 2 website buttons, 1 Flow button). If you add more than three, they appear in a list under "See all options".
               </p>
               {buttons.length === 0 ? (
                 <p className="py-2 text-center text-[12px] text-muted-foreground">No buttons added. Use "Add button" to create one.</p>
@@ -885,6 +905,7 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
                             dialCode={dialCode}
                             duplicate={dupButtons.has(i)}
                             showErrors={showErrors}
+                            flows={flowForms}
                             onChange={(patch) => setButton(i, patch)}
                             onRemove={() => removeButton(i)}
                             onMove={(dir) => moveButton(i, dir)}
@@ -909,6 +930,7 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
                             dialCode={dialCode}
                             duplicate={dupButtons.has(i)}
                             showErrors={showErrors}
+                            flows={flowForms}
                             onChange={(patch) => setButton(i, patch)}
                             onRemove={() => removeButton(i)}
                             onMove={(dir) => moveButton(i, dir)}
@@ -1172,7 +1194,7 @@ function ButtonGlyph({ type }: { type: TemplateButtonType }) {
 
 /** A single full-width button row (Meta layout): reorder controls + a labeled
  *  set of fields that depends on the button type, plus inline field errors. */
-function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, duplicate, showErrors, onChange, onRemove, onMove }: {
+function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, duplicate, showErrors, flows, onChange, onRemove, onMove }: {
   index: number;
   scope: "cta" | "quick";
   canUp: boolean;
@@ -1182,6 +1204,8 @@ function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, 
   dialCode: string;
   duplicate: boolean;
   showErrors: boolean;
+  /** Published Flow Forms on this WABA — the pool a Flow button can point at. */
+  flows: AvailableFlow[];
   onChange: (patch: Partial<TemplateButton>) => void;
   onRemove: () => void;
   onMove: (dir: -1 | 1) => void;
@@ -1190,6 +1214,8 @@ function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, 
   const textErr = showErrors ? (!button.text.trim() ? "Add button text." : duplicate ? "You can't use the same text for multiple buttons." : "") : "";
   const urlErr = showErrors && button.type === "URL" && !button.url?.trim() ? "Add a website URL." : "";
   const phoneErr = showErrors && button.type === "Phone Number" && !button.phone?.trim() ? "Enter a valid phone number." : "";
+  const flowErr = showErrors && button.type === "Link Flow" && !button.flowId?.trim() ? "Pick a Flow Form." : "";
+  const pickedFlow = flows.find((f) => f.flowId === button.flowId);
   // The type dropdown only offers types from this button's section.
   const typeOptions: TemplateButtonType[] = scope === "quick"
     ? ["Quick Reply"]
@@ -1258,6 +1284,40 @@ function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, 
               </FieldLabel>
             </>
           )}
+
+          {/* Flow buttons open a Flow Form. Only Published Flows are offered —
+             a Draft can only be sent in test mode and a Deprecated one refuses
+             to open, so neither is a valid choice on a template going to review. */}
+          {button.type === "Link Flow" && (
+            <>
+              <FieldLabel label="Flow Form" className="min-w-0">
+                <Select
+                  value={button.flowId ?? undefined}
+                  onValueChange={(v) => {
+                    const f = flows.find((x) => x.flowId === v);
+                    onChange({ flowId: v, flowAction: "navigate", flowActionScreen: f?.entryScreenId });
+                  }}
+                >
+                  <SelectTrigger className={cn("h-8 text-xs", flowErr && "border-destructive")}>
+                    <SelectValue placeholder={flows.length ? "Select a Flow…" : "No published Flows"} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {flows.map((f) => <SelectItem key={f.flowId} value={f.flowId}>{f.name}</SelectItem>)}
+                  </SelectContent>
+                </Select>
+              </FieldLabel>
+              {pickedFlow && (
+                <FieldLabel label="Opens on screen" className="min-w-0">
+                  <Select value={button.flowActionScreen ?? pickedFlow.entryScreenId} onValueChange={(v) => onChange({ flowActionScreen: v })}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      {pickedFlow.screens.map((s) => <SelectItem key={s.id} value={s.id}>{s.title}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                </FieldLabel>
+              )}
+            </>
+          )}
         </div>
 
         <button onClick={onRemove} className="shrink-0 pt-[22px] text-muted-foreground transition-colors hover:text-destructive" aria-label={`Remove button ${index + 1}`}>
@@ -1290,11 +1350,21 @@ function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, 
         </div>
       )}
 
-      {(textErr || urlErr || phoneErr) && (
+      {/* Flows are authored in Meta, so an empty pool is a dead end here —
+         point the merchant at the library rather than leaving a blank Select. */}
+      {button.type === "Link Flow" && flows.length === 0 && (
+        <p className="mt-2 text-[11px] text-muted-foreground">
+          No published Flow Forms on this WABA yet. Create one in Meta, then re-sync from{" "}
+          <Link to="/flow-forms" className="underline hover:text-foreground">Flow Forms</Link>.
+        </p>
+      )}
+
+      {(textErr || urlErr || phoneErr || flowErr) && (
         <div className="mt-1.5 space-y-0.5">
           {textErr && <ErrText msg={textErr} />}
           {urlErr && <ErrText msg={urlErr} />}
           {phoneErr && <ErrText msg={phoneErr} />}
+          {flowErr && <ErrText msg={flowErr} />}
         </div>
       )}
     </div>

@@ -5,6 +5,7 @@ import {
   PanelLeftClose, PanelLeftOpen, Radio, ChevronRight, MessageCircle, MessageSquare, MessageSquareText,
   Inbox, Code2, Workflow, Send, FileText, Sparkles, ArrowDownLeft, Phone,
   Users, UserCheck, LayoutTemplate, Waypoints, ArrowRight, ArrowLeft, RotateCw, PieChart,
+  ClipboardList,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useRegion } from "@/lib/region";
@@ -32,6 +33,7 @@ const engageItems: NavItem[] = [
 const buildingBlockItems: NavItem[] = [
   { to: "/agents", label: "Agents", icon: Bot, caption: "AI", captionIcon: Sparkles },
   { to: "/whatsapp-flows", label: "WhatsApp Flows", icon: Waypoints },
+  { to: "/flow-forms", label: "Flow Forms", icon: ClipboardList, caption: "WhatsApp" },
   { to: "/templates", label: "Templates", icon: LayoutTemplate, caption: "all channels" },
 ];
 

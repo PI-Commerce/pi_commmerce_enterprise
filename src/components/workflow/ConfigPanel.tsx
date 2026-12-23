@@ -35,7 +35,9 @@ import {
   smsOutputs, SMS_DLR_WINDOWS, DEFAULT_SMS_DLR_WINDOW,
   rcsOutputs, RCS_DLR_WINDOWS, DEFAULT_RCS_DLR_WINDOW,
   chatOutputs,
+  flowButton,
 } from "@/lib/wa-outputs";
+import { flowById, getFlowForms, prefillableFields } from "@/lib/flow-forms-seed";
 import {
   getFreeformWorkflows, getFreeformPlaceholders, getFreeformCampaignOutputs,
   subscribeFreeformWorkflows,
@@ -1529,7 +1531,14 @@ function WhatsAppCore({
   // WhatsApp Freeform Workflow node kind. Kept as a constant to leave the rest
   // of the render tree unchanged.
   const mode = "template" as const;
-  const [templateId, setTemplateId] = useState(config?.waTemplate ?? "");
+  // Seeded/library configs store the template NAME ("cart_link_v1") while the
+  // picker's options are keyed by template ID. resolveWaTemplate accepts both,
+  // so the preview rendered fine but the Select matched no option and fell back
+  // to its placeholder — a configured node that looked unconfigured. Normalize
+  // to the canonical id up front; the persist effect then writes the id back.
+  const [templateId, setTemplateId] = useState(
+    () => resolveWaTemplate(config?.waTemplate)?.id ?? config?.waTemplate ?? "",
+  );
   const [numberSelected, setNumberSelected] = useState(!!nodePhoneId);
   const [contentReady, setContentReady] = useState(!!config?.waTemplate || !!config?.waBody);
   const [timeoutHours, setTimeoutHours] = useState(config?.waTimeoutHours ?? DEFAULT_WA_TIMEOUT_HOURS);
@@ -1549,6 +1558,32 @@ function WhatsAppCore({
   const setWaMediaUrl = (def: string, m?: "variable" | "constant") => {
     onChange({ config: { ...config, waMediaUrl: { v: "media_url", def, mode: m ?? waMediaUrl.mode ?? "variable" } } });
   };
+
+  // A Flow button opens a Flow Form. Its first screen can be seeded from
+  // campaign variables via Meta's `flow_action_payload.data`, so when the
+  // selected template has one we offer a prefill step.
+  const flowBtn = flowButton(template);
+  const flowForm = flowById(getFlowForms(), flowBtn?.flowId);
+  const flowPrefillFields = flowForm ? prefillableFields(flowForm) : [];
+  const waFlowPrefill: PresetVarMap[] = config?.waFlowPrefill ?? [];
+  const setFlowPrefill = (key: string, def: string, m?: "variable" | "constant") => {
+    const next = waFlowPrefill.filter((x) => x.v !== key);
+    next.push({ v: key, def, mode: m });
+    onChange({ config: { ...config, waFlowPrefill: next } });
+  };
+
+  // Steps inside the Message card are conditional — the media-header step only
+  // exists for IMAGE/VIDEO/DOCUMENT templates and the Flow prefill step only
+  // when the template carries a Flow button. Number them by position rather
+  // than hand-numbering literals, so adding or reordering a step is one edit.
+  type WaStep = "template" | "media" | "prefill" | "vars";
+  const stepOrder: WaStep[] = [
+    "template",
+    ...(mediaFormat ? (["media"] as const) : []),
+    ...(flowBtn ? (["prefill"] as const) : []),
+    "vars",
+  ];
+  const stepNo = (s: WaStep) => stepOrder.indexOf(s) + 1;
   // "Branchable" buttons produce a trackable handle (Quick Reply / tracked URL).
   // Phone numbers and untracked URLs are NOT branchable — those taps route through
   // the always-on "Timeout" path.
@@ -1649,7 +1684,7 @@ function WhatsAppCore({
             {/* Step 1: pick template */}
             <div className="space-y-2">
               <div className="flex items-center gap-2">
-                <StepChip n={1} done={templateSelected} />
+                <StepChip n={stepNo("template")} done={templateSelected} />
                 <Label className="flex items-center gap-1 text-[12px] font-medium text-foreground">
                   Approved template <span className="text-destructive">*</span>
                 </Label>
@@ -1695,6 +1730,9 @@ function WhatsAppCore({
                             {b.type === "URL" && b.clickTracking === false && (
                               <span className="rounded-sm bg-muted px-1 py-0.5 text-[9.5px] font-medium text-muted-foreground">not tracked</span>
                             )}
+                            {b.type === "Link Flow" && (
+                              <span className="rounded-sm bg-ai/10 px-1 py-0.5 text-[9.5px] font-medium text-ai">flow</span>
+                            )}
                           </span>
                         );
                       })}
@@ -1713,7 +1751,7 @@ function WhatsAppCore({
                 <div className="border-t border-border/60" />
                 <div className="space-y-2">
                   <div className="flex items-center gap-2">
-                    <StepChip n={2} done={mediaMapped} muted={!templateSelected} />
+                    <StepChip n={stepNo("media")} done={mediaMapped} muted={!templateSelected} />
                     <Label className="flex items-center gap-1 text-[12px] font-medium text-foreground">
                       {mediaFormat === "IMAGE" ? "Image URL" : mediaFormat === "VIDEO" ? "Video URL" : "Document URL"}
                       <span className="text-destructive">*</span>
@@ -1740,12 +1778,65 @@ function WhatsAppCore({
               </>
             )}
 
+            {/* Flow Form prefill. Optional by design: `flow_action_payload` is
+               optional in Meta's model, so a Flow with nothing prefilled is a
+               valid send. Gating node validity on it would flip every existing
+               node invalid the moment someone adds a Flow button to a template
+               that's already in use. */}
+            {flowBtn && (
+              <>
+                <div className="border-t border-border/60" />
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <StepChip n={stepNo("prefill")} muted={!templateSelected} />
+                    <Label className="text-[12px] font-medium text-foreground">Flow Form prefill</Label>
+                    <span className="text-[10.5px] text-muted-foreground">Optional</span>
+                  </div>
+                  {!flowForm ? (
+                    <div className="rounded-md border border-dashed border-border bg-muted/30 px-3 py-3 text-[11.5px] text-muted-foreground">
+                      This template's Flow Form is no longer in the synced library. Re-sync from{" "}
+                      <Link to="/flow-forms" className="underline hover:text-foreground">Flow Forms</Link>.
+                    </div>
+                  ) : (
+                    <div className="space-y-3 pt-1">
+                      <p className="text-[11px] text-muted-foreground">
+                        Opens <span className="font-medium text-foreground">{flowForm.name}</span> on{" "}
+                        <span className="font-mono">{flowBtn.flowActionScreen ?? flowForm.entryScreenId}</span>.
+                        {flowPrefillFields.length > 0
+                          ? " Seed its fields so the customer doesn't retype what you already know."
+                          : " None of its fields are marked prefillable."}
+                      </p>
+                      {flowPrefillFields.map((f) => {
+                        const saved = waFlowPrefill.find((m) => m.v === f.name);
+                        return (
+                          <div key={f.name} className="space-y-1.5">
+                            <div className="flex items-baseline justify-between gap-2">
+                              <span className="font-mono text-[12px] text-foreground">{f.name}</span>
+                              <span className="text-[10.5px] text-muted-foreground">{f.label}</span>
+                            </div>
+                            <VariablePicker
+                              defaultValue={saved?.def}
+                              disabled={readOnly}
+                              allowConstant
+                              mode={saved?.mode}
+                              onChange={(val, m) => setFlowPrefill(f.name, val, m)}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </>
+            )}
+
             <div className="border-t border-border/60" />
 
-            {/* Variable mapping — step 3 when a media step precedes it, otherwise 2. */}
+            {/* Variable mapping — always last; its number depends on which
+               optional steps rendered above it (see stepOrder). */}
             <div className="space-y-2">
               <div className="flex items-center gap-2">
-                <StepChip n={mediaFormat ? 3 : 2} muted={!templateSelected} />
+                <StepChip n={stepNo("vars")} muted={!templateSelected} />
                 <Label className="text-[12px] font-medium text-foreground">Variable mapping</Label>
               </div>
               {templateSelected ? (

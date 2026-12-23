@@ -64,6 +64,7 @@ export type WaTemplatePreview = {
     | { kind: "quick_reply"; label: string }
     | { kind: "url"; label: string; url: string }
     | { kind: "phone"; label: string; phone: string }
+    | { kind: "flow"; label: string; flowId: string }
   >;
 };
 
@@ -87,6 +88,10 @@ export type LeadChatMessage = {
   template?: WaTemplatePreview;
   /** Inbound only — the customer tapped a button on a prior template. */
   buttonReply?: { buttonLabel: string };
+  /** Inbound only — the customer submitted a Flow Form (Meta's `nfm_reply`).
+   *  `fields` is the flattened `response_json`, already resolved to the Flow's
+   *  own labels so the bubble can render it without the Flow schema. */
+  flowReply?: { flowId: string; flowName: string; fields: { label: string; value: string }[] };
   /** WhatsApp only. The (BM, WABA, phone number) the message rode. Rendered
    *  as a "via +91 98100 12345 · ACME Retail · Paytm Commerce" chip so
    *  operators can tell which sender number, which WABA and which BM a
@@ -427,6 +432,24 @@ function maybeTemplateFor(
   return undefined;
 }
 
+/**
+ * A plausible submission for the "Book a Service Slot" Flow Form, shaped like
+ * the flattened `response_json` an `nfm_reply` carries — labels resolved from
+ * the Flow's own schema so the Inbox can render it without the schema.
+ */
+function pickFlowAnswers(rng: () => number): { label: string; value: string }[] {
+  const slots = ["Morning (9am – 12pm)", "Afternoon (12pm – 4pm)", "Evening (4pm – 8pm)"];
+  const pins = ["110024", "400072", "560038", "600017", "700029"];
+  const notes = ["Please call before arriving.", "Gate code 4821.", "Second floor, lift on the left.", ""];
+  const day = 2 + Math.floor(rng() * 12);
+  return [
+    { label: "Preferred date", value: `2026-12-${String(day).padStart(2, "0")}` },
+    { label: "Time slot", value: slots[Math.floor(rng() * slots.length)] },
+    { label: "Service pincode", value: pins[Math.floor(rng() * pins.length)] },
+    { label: "Anything we should know?", value: notes[Math.floor(rng() * notes.length)] || "—" },
+  ];
+}
+
 /** Pull a button label off a template so the follow-up inbound tap looks natural. */
 function firstButtonLabel(t: WaTemplatePreview | undefined): string | undefined {
   if (!t?.buttons?.length) return undefined;
@@ -445,7 +468,16 @@ function buildMessages(
     // Every campaign always includes at least a WhatsApp touch.
     const wa = waBodyFor(c.campaignName, firstName);
     const waDlr = pickDeliveryStatus("wa", rng);
-    const waTemplate = maybeTemplateFor(c.campaignName, firstName, wa.body, wa.linkLabel, rng);
+    let waTemplate = maybeTemplateFor(c.campaignName, firstName, wa.body, wa.linkLabel, rng);
+    // ~18% of template touches go out as a Flow Form invite instead of a
+    // plain-button template, so the Inbox shows real submitted-form bubbles.
+    const flowCase = !!waTemplate && rng() < 0.18;
+    if (flowCase && waTemplate) {
+      waTemplate = {
+        ...waTemplate,
+        buttons: [{ kind: "flow", label: "Pick a slot", flowId: "1284907361204858" }],
+      };
+    }
     out.push({
       id: `m_${c.runId}_${idx++}`,
       channel: "wa",
@@ -466,14 +498,22 @@ function buildMessages(
     if (rng() < 0.55) {
       const replyDelayMin = 5 + Math.floor(rng() * 240);
       const buttonLabel = firstButtonLabel(waTemplate);
-      const asButtonTap = buttonLabel && rng() < 0.6;
+      const asButtonTap = !flowCase && buttonLabel && rng() < 0.6;
+      // A Flow invite comes back as a submitted form, not a tap — Meta's
+      // `nfm_reply`, with the answers already resolved to the Flow's labels.
+      const flowFields = flowCase ? pickFlowAnswers(rng) : undefined;
       out.push({
         id: `m_${c.runId}_${idx++}`,
         channel: "wa",
         direction: "in",
         at: new Date(enteredMs + replyDelayMin * 60_000).toISOString(),
-        body: asButtonTap ? buttonLabel! : inboundReplyFor(c.campaignName, rng),
+        body: flowFields
+          ? "Submitted: Book a Service Slot"
+          : asButtonTap ? buttonLabel! : inboundReplyFor(c.campaignName, rng),
         buttonReply: asButtonTap ? { buttonLabel: buttonLabel! } : undefined,
+        flowReply: flowFields
+          ? { flowId: "1284907361204858", flowName: "Book a Service Slot", fields: flowFields }
+          : undefined,
         campaignId: c.campaignId,
         campaignName: c.campaignName,
         runId: c.runId,

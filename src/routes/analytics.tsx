@@ -75,7 +75,7 @@ import { getFreeformWorkflow, type FreeformNodeConfig } from "@/lib/freeform-typ
 import { X as CloseIcon, Minimize2, Check, ChevronsUpDown } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
-import { resolveWaTemplate, isBranchableButton } from "@/lib/wa-outputs";
+import { resolveWaTemplate, isBranchableButton, flowButton } from "@/lib/wa-outputs";
 import { resolveSmsTemplate } from "@/lib/sms-store";
 import { smsOutcomeTotals } from "@/lib/analytics-sms";
 import { resolveRcsTemplate } from "@/lib/rcs-store";
@@ -1156,7 +1156,7 @@ function buildNodeMetrics(
   if (k === "whatsapp" || k === "ads") {
     const m = NODE_METRICS[k as ChannelKind] ?? [];
     const keep: Record<string, string[]> = {
-      whatsapp: ["Sent", "Delivered", "Read", "Clicked", "Replied"],
+      whatsapp: ["Sent", "Delivered", "Read", "Clicked", "Replied", "Flow Submitted"],
       ads: ["Impressions", "Clicks", "Leads"],
     };
     return m
@@ -1826,6 +1826,9 @@ function deriveChannelValues(
         Read: Math.round(sent * 0.55),
         Clicked: Math.round(sent * 0.32),
         Replied: Math.round(sent * 0.16),
+        // Form completion runs well above a link click on the Flows that use
+        // it, but off a much smaller base — only FLOW-button templates.
+        "Flow Submitted": Math.round(sent * 0.19),
       };
     }
     case "voice": {
@@ -2523,13 +2526,22 @@ function ChannelDetail({
     [kind, scopeTemplates],
   );
 
+  // Same idea for Flow Forms: only surface "Flow Submitted" when a template in
+  // scope actually carries a FLOW button, otherwise it reads as a flat 0.
+  const flowsPossible = useMemo(
+    () =>
+      kind === "whatsapp" &&
+      scopeTemplates.some(({ template }) => !!flowButton(template)),
+    [kind, scopeTemplates],
+  );
+
   // KPI cards: for WhatsApp, drop Clicked when no trackable template is in scope.
   const kpiLabels = useMemo(() => {
     if (kind !== "whatsapp") return CHANNEL_KPI_LABELS[kind];
     return CHANNEL_KPI_LABELS.whatsapp.filter(
-      (l) => l !== "Clicked" || clicksPossible,
+      (l) => (l !== "Clicked" || clicksPossible) && (l !== "Flow Submitted" || flowsPossible),
     );
-  }, [kind, clicksPossible]);
+  }, [kind, clicksPossible, flowsPossible]);
 
   // The funnel is the linear delivery path (Sent → Delivered → Read); Clicked and
   // Replied are PARALLEL terminal outcomes that both branch off Read (neither is a
@@ -2540,14 +2552,16 @@ function ChannelDetail({
       : CHANNEL_KPI_LABELS[kind];
   const outcomeLabels =
     kind === "whatsapp"
-      ? clicksPossible
-        ? ["Clicked", "Replied"]
-        : ["Replied"]
+      ? [
+          ...(clicksPossible ? ["Clicked"] : []),
+          "Replied",
+          ...(flowsPossible ? ["Flow Submitted"] : []),
+        ]
       : [];
   const funnelOrdered = useMemo(
     () => deliveryLabels.map((l) => ({ label: l, value: totals[l] ?? 0 })),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [kind, clicksPossible, totals],
+    [kind, clicksPossible, flowsPossible, totals],
   );
   const readBase = totals["Read"] ?? 0;
 

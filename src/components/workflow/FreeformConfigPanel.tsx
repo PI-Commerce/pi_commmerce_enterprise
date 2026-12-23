@@ -1,4 +1,11 @@
-import { useEffect, useState } from "react";
+import { Link } from "@tanstack/react-router";
+import {
+  getFlowForms,
+  selectableFlows,
+  subscribeFlowForms,
+} from "@/lib/flow-forms-seed";
+import { useSelectedWaba } from "@/lib/waba-store";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import {
   X,
   Copy,
@@ -306,7 +313,9 @@ function KindFields({
     case "product":
       return <ProductFields config={config} onConfigChange={onConfigChange} />;
     case "product_list":
-      return <ProductListFields config={config} onConfigChange={onConfigChange} />;
+      return (
+        <ProductListFields config={config} onConfigChange={onConfigChange} />
+      );
     case "delay":
       return <DelayFields config={config} onConfigChange={onConfigChange} />;
     default:
@@ -334,7 +343,9 @@ function DelayFields({
             min={1}
             value={config.delayValue ?? ""}
             onChange={(e) =>
-              onConfigChange({ delayValue: Number(e.target.value) || undefined })
+              onConfigChange({
+                delayValue: Number(e.target.value) || undefined,
+              })
             }
             placeholder="e.g. 2"
             className="h-9"
@@ -814,12 +825,47 @@ function ButtonsBlockEditor({
     });
   };
 
+  const addFlowCta = () => {
+    onChange({
+      mode: "flow",
+      button: {
+        id: `b_${Math.random().toString(36).slice(2, 8)}`,
+        label: "Open form",
+      },
+    });
+  };
+
   const progression = (() => {
-    if (!block) return { label: "Advances on delivered", tone: "muted" as const, help: "This step advances when WhatsApp confirms delivery. Add a quick reply or a tracked CTA URL to advance on tap instead." };
-    if (block.mode === "quick_reply") return { label: "Advances on tap", tone: "on" as const, help: "This step advances when the recipient taps any quick reply." };
+    if (!block)
+      return {
+        label: "Advances on delivered",
+        tone: "muted" as const,
+        help: "This step advances when WhatsApp confirms delivery. Add a quick reply or a tracked CTA URL to advance on tap instead.",
+      };
+    if (block.mode === "quick_reply")
+      return {
+        label: "Advances on tap",
+        tone: "on" as const,
+        help: "This step advances when the recipient taps any quick reply.",
+      };
+    if (block.mode === "flow")
+      return {
+        label: "Advances on submit",
+        tone: "on" as const,
+        help: "This step advances when the recipient submits the Flow Form. Wire the button's output to whatever comes next.",
+      };
     const tracked = block.button.clickTracking !== false;
-    if (tracked) return { label: "Advances on tap", tone: "on" as const, help: "This step advances when the recipient taps the CTA URL." };
-    return { label: "Advances on delivered", tone: "muted" as const, help: "Click tracking is off on this URL, so the step advances when WhatsApp confirms delivery instead. Turn tracking on to advance on tap." };
+    if (tracked)
+      return {
+        label: "Advances on tap",
+        tone: "on" as const,
+        help: "This step advances when the recipient taps the CTA URL.",
+      };
+    return {
+      label: "Advances on delivered",
+      tone: "muted" as const,
+      help: "Click tracking is off on this URL, so the step advances when WhatsApp confirms delivery instead. Turn tracking on to advance on tap.",
+    };
   })();
 
   return (
@@ -827,10 +873,12 @@ function ButtonsBlockEditor({
       {!block && (
         <>
           <p className="text-[11.5px] text-muted-foreground">
-            Up to 3 quick replies, or one CTA URL button. Meta doesn't allow
-            mixing.
+            Up to 3 quick replies, one CTA URL, or one Flow Form. Meta sends
+            each as a different{" "}
+            <span className="font-mono">interactive.type</span>, and a message
+            carries only one — so these can't be mixed.
           </p>
-          <div className="grid grid-cols-2 gap-1.5 pt-1">
+          <div className="grid grid-cols-3 gap-1.5 pt-1">
             <Button
               variant="outline"
               size="sm"
@@ -847,6 +895,14 @@ function ButtonsBlockEditor({
             >
               <Plus className="h-3.5 w-3.5" /> CTA URL
             </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-8 gap-1.5 text-xs"
+              onClick={addFlowCta}
+            >
+              <Plus className="h-3.5 w-3.5" /> Flow Form
+            </Button>
           </div>
         </>
       )}
@@ -860,6 +916,9 @@ function ButtonsBlockEditor({
       )}
       {block?.mode === "cta_url" && (
         <CtaUrlEditor block={block} onChange={onChange} />
+      )}
+      {block?.mode === "flow" && (
+        <FlowCtaEditor block={block} onChange={onChange} />
       )}
 
       <div className="mt-1 rounded-md border border-dashed border-border bg-muted/30 p-2">
@@ -880,6 +939,107 @@ function ButtonsBlockEditor({
         </p>
       </div>
     </Section>
+  );
+}
+
+/**
+ * Flow CTA editor. Meta sends this message as `interactive.type: "flow"` with a
+ * single `flow_cta` label, so there is exactly one button here — adding a
+ * second, or mixing with quick replies, is not expressible in the API.
+ */
+function FlowCtaEditor({
+  block,
+  onChange,
+}: {
+  block: Extract<ButtonsBlock, { mode: "flow" }>;
+  onChange: (b?: ButtonsBlock) => void;
+}) {
+  const all = useSyncExternalStore(
+    subscribeFlowForms,
+    getFlowForms,
+    getFlowForms,
+  );
+  const waba = useSelectedWaba();
+  const flows = waba ? selectableFlows(all, waba.id) : [];
+  const picked = flows.find((f) => f.flowId === block.button.flowId);
+  const patch = (p: Partial<typeof block.button>) =>
+    onChange({ mode: "flow", button: { ...block.button, ...p } });
+
+  return (
+    <div className="space-y-3 rounded-lg border border-border bg-card/50 p-3">
+      <div className="flex items-start justify-between gap-2">
+        <p className="text-[11.5px] font-medium text-foreground">Flow Form</p>
+        <button
+          onClick={() => onChange(undefined)}
+          className="text-muted-foreground transition-colors hover:text-destructive"
+          aria-label="Remove Flow CTA"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <Select
+        value={block.button.flowId ?? undefined}
+        onValueChange={(v) => {
+          const f = flows.find((x) => x.flowId === v);
+          patch({ flowId: v, flowScreenId: f?.entryScreenId });
+        }}
+      >
+        <SelectTrigger className="h-9">
+          <SelectValue
+            placeholder={flows.length ? "Select a Flow…" : "No published Flows"}
+          />
+        </SelectTrigger>
+        <SelectContent>
+          {flows.map((f) => (
+            <SelectItem key={f.flowId} value={f.flowId}>
+              {f.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+
+      {flows.length === 0 && (
+        <p className="text-[11.5px] text-muted-foreground">
+          No published Flow Forms on this WABA. Create one in Meta, then re-sync
+          from{" "}
+          <Link to="/flow-forms" className="underline hover:text-foreground">
+            Flow Forms
+          </Link>
+          .
+        </p>
+      )}
+
+      {picked && (
+        <div>
+          <Label className="text-[12px]">Opens on screen</Label>
+          <Select
+            value={block.button.flowScreenId ?? picked.entryScreenId}
+            onValueChange={(v) => patch({ flowScreenId: v })}
+          >
+            <SelectTrigger className="h-9">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {picked.screens.map((sc) => (
+                <SelectItem key={sc.id} value={sc.id}>
+                  {sc.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      <CharField
+        label="Button label"
+        required
+        value={block.button.label}
+        max={META_LIMITS.flowCtaLabel}
+        onChange={(v) => patch({ label: v })}
+        placeholder="Open form"
+      />
+    </div>
   );
 }
 
@@ -1017,7 +1177,10 @@ function CtaUrlEditor({
           type="checkbox"
           checked={b.clickTracking !== false}
           onChange={(e) =>
-            onChange({ mode: "cta_url", button: { ...b, clickTracking: e.target.checked } })
+            onChange({
+              mode: "cta_url",
+              button: { ...b, clickTracking: e.target.checked },
+            })
           }
           className="mt-0.5 h-3.5 w-3.5"
         />
@@ -1025,13 +1188,19 @@ function CtaUrlEditor({
           <div className="flex items-center gap-1.5">
             Track clicks on this button
             {b.clickTracking !== false ? (
-              <span className="rounded-sm bg-emerald-50 px-1 py-0.5 text-[9.5px] font-medium text-emerald-700">Tracked</span>
+              <span className="rounded-sm bg-emerald-50 px-1 py-0.5 text-[9.5px] font-medium text-emerald-700">
+                Tracked
+              </span>
             ) : (
-              <span className="rounded-sm bg-muted px-1 py-0.5 text-[9.5px] font-medium text-muted-foreground">Not tracked</span>
+              <span className="rounded-sm bg-muted px-1 py-0.5 text-[9.5px] font-medium text-muted-foreground">
+                Not tracked
+              </span>
             )}
           </div>
           <p className="mt-0.5 text-[10.5px] leading-snug text-muted-foreground">
-            On by default. When on, taps are counted and this step advances when the recipient taps the button. Turn off to advance when the message is delivered instead.
+            On by default. When on, taps are counted and this step advances when
+            the recipient taps the button. Turn off to advance when the message
+            is delivered instead.
           </p>
         </div>
       </label>

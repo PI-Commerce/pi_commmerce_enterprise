@@ -16,7 +16,7 @@ import {
 import { edgeTypes } from "./edges";
 import type { WorkflowNodeData, NodeKind, CampaignStatus } from "@/lib/campaign-types";
 import { NODE_LABELS, SERIAL_PREFIX } from "@/lib/campaign-types";
-import { whatsappOutputs, freeformOutputs, completedOutput, chatOutputs, smsOutputs, rcsOutputs, apiOutcomeOutputs, deriveNodeOutcomeVariables } from "@/lib/wa-outputs";
+import { whatsappOutputs, freeformOutputs, completedOutput, chatOutputs, smsOutputs, rcsOutputs, apiOutcomeOutputs, deriveNodeOutcomeVariables, isEngagementHandle, isRequiredWiringHandle } from "@/lib/wa-outputs";
 import { EXAMPLE_CAMPAIGNS } from "@/lib/campaign-examples";
 import { elkLayout, type Point } from "@/lib/flow-layout";
 import { useRegion, localizeTzAbbrev, localizeCurrency } from "@/lib/region";
@@ -79,11 +79,12 @@ let nodeCounter = 100;
 
 // The AI Chat node hands over a *live* WhatsApp conversation, so its upstream edge must
 // come from a WhatsApp output where the customer just messaged back — either the
-// free-text reply (`reply_received`) OR a button tap (`btn_*`). Both keep the 24h window
-// open. The deterministic "Timeout" (`no_response`) and `failure` paths are excluded:
-// no customer message, no open window to take over.
+// free-text reply (`reply_received`), a button tap (`btn_*`), or a submitted Flow Form
+// (`flow_completed`). All three keep the 24h window open. The deterministic "Timeout"
+// (`no_response`) and `failure` paths are excluded: no customer message, no open window
+// to take over.
 const isChatHandoffHandle = (handle: string | null | undefined): boolean =>
-  handle === "reply_received" || (handle ?? "").startsWith("btn_");
+  isEngagementHandle(handle);
 
 // Shown on an AI Chat node that isn't fed by a valid WhatsApp hand-off output, and in the
 // toast when such a connection is rejected. Kept in one place so the inline hint and the
@@ -216,7 +217,7 @@ export function WorkflowCanvas({
   const waButtonWiringSig = useMemo(() => {
     const waPart = nodes
       .filter((n) => n.data.kind === "whatsapp")
-      .map((n) => n.id + ":" + (n.data.outputs ?? []).filter((o) => o.id.startsWith("btn_")).map((o) => o.id).join(","))
+      .map((n) => n.id + ":" + (n.data.outputs ?? []).filter((o) => isRequiredWiringHandle(o.id)).map((o) => o.id).join(","))
       .join("|");
     const edgePart = edges.map((e) => e.source + ">" + (e.sourceHandle ?? "")).join("|");
     return waPart + "#" + edgePart;
@@ -228,7 +229,7 @@ export function WorkflowCanvas({
       let changed = false;
       const next = nds.map((n) => {
         if (n.data.kind !== "whatsapp") return n;
-        const buttonOuts = (n.data.outputs ?? []).filter((o) => o.id.startsWith("btn_"));
+        const buttonOuts = (n.data.outputs ?? []).filter((o) => isRequiredWiringHandle(o.id));
         const unwired = buttonOuts.find((o) => !edges.some((e) => e.source === n.id && (e.sourceHandle ?? null) === o.id));
         const error = unwired ? `Button '${unwired.label}' isn't connected` : undefined;
         // Don't override a pre-existing config error (e.g. "Pick template").
@@ -275,11 +276,11 @@ export function WorkflowCanvas({
         if (n.data.kind !== "whatsappFreeform") return n;
         const incoming = edges.filter((e) => e.target === n.id);
         // Reject if not wired at all, or wired from a non-WA source, or wired
-        // from a WA output that isn't `reply_received` / `btn_*`.
+        // from a WA output that isn't an engagement handle (`reply_received` /
+        // `btn_*` / `flow_completed`).
         const ok = incoming.some((e) => {
           if (!waIds.has(e.source)) return false;
-          const handle = e.sourceHandle ?? "";
-          return handle === "reply_received" || handle.startsWith("btn_");
+          return isEngagementHandle(e.sourceHandle);
         });
         // Preserve any config-level error (e.g. "Pick a workflow") — the wiring
         // error should not overwrite an actionable config error.

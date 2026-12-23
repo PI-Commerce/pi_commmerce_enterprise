@@ -1,3 +1,4 @@
+import { flowById, flowFieldCount, getFlowForms } from "@/lib/flow-forms-seed";
 import { Handle, Position, type NodeProps } from "reactflow";
 import {
   Play,
@@ -13,6 +14,7 @@ import {
   AlertCircle,
   ExternalLink,
   type LucideIcon,
+  ClipboardList,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type {
@@ -269,11 +271,17 @@ function NodeBody({ data }: { data: FreeformNodeData }) {
           {p ? (
             <div className="flex gap-2 rounded-md border border-border bg-background p-2">
               <div className="h-12 w-12 shrink-0 overflow-hidden rounded border border-border bg-muted">
-                <img src={p.imageUrl} alt="" className="h-full w-full object-cover" />
+                <img
+                  src={p.imageUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-1 text-[12px] font-medium">{p.name}</p>
-                <p className="font-mono text-[10.5px] text-muted-foreground">{p.retailerId}</p>
+                <p className="font-mono text-[10.5px] text-muted-foreground">
+                  {p.retailerId}
+                </p>
                 <p className="mt-0.5 text-[11.5px] font-semibold">
                   {formatPrice(p.salePrice ?? p.price, p.currency)}
                 </p>
@@ -314,7 +322,9 @@ function NodeBody({ data }: { data: FreeformNodeData }) {
       return (
         <div className="space-y-2 border-t border-border/60 px-3 py-2.5 text-[12px]">
           {cfg.header && (
-            <p className="text-[11px] font-semibold text-foreground/80">{cfg.header}</p>
+            <p className="text-[11px] font-semibold text-foreground/80">
+              {cfg.header}
+            </p>
           )}
           {cfg.body ? (
             <p className="text-foreground/90 line-clamp-3">{cfg.body}</p>
@@ -328,12 +338,21 @@ function NodeBody({ data }: { data: FreeformNodeData }) {
             <div className="rounded-md border border-border bg-background p-2">
               <div className="flex items-center justify-between">
                 <p className="line-clamp-1 text-[12px] font-medium">{s.name}</p>
-                <span className="shrink-0 text-[10.5px] text-muted-foreground">{items.length} items</span>
+                <span className="shrink-0 text-[10.5px] text-muted-foreground">
+                  {items.length} items
+                </span>
               </div>
               <div className="mt-1.5 flex -space-x-1.5">
                 {items.slice(0, 6).map((p) => (
-                  <div key={p.id} className="h-6 w-6 overflow-hidden rounded border border-background bg-muted">
-                    <img src={p.imageUrl} alt="" className="h-full w-full object-cover" />
+                  <div
+                    key={p.id}
+                    className="h-6 w-6 overflow-hidden rounded border border-background bg-muted"
+                  >
+                    <img
+                      src={p.imageUrl}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
                   </div>
                 ))}
                 {items.length > 6 && (
@@ -427,6 +446,7 @@ function MediaThumb({
  *  cart. Both are wiring-mandatory. Shell default source handle is hidden
  *  for catalog nodes (hasBodyBranches = true below) so authors see every
  *  branch explicitly. */
+
 function CatalogBranchChips() {
   return (
     <div className="space-y-1.5 pt-1">
@@ -476,6 +496,28 @@ function ButtonsPreview({ cfg }: { cfg: FreeformNodeConfig }) {
       </div>
     );
   }
+  if (b.mode === "flow") {
+    const flow = flowById(getFlowForms(), b.button.flowId);
+    return (
+      <div className="space-y-1 pt-1">
+        <div className="relative flex items-center justify-center gap-1.5 rounded-md border border-ai/30 bg-ai/5 px-2.5 py-1.5 text-[11.5px] font-medium text-ai">
+          <ClipboardList className="h-3 w-3" />
+          <span className="truncate">{b.button.label || "Open form"}</span>
+          <Handle
+            id={`btn_${b.button.id}`}
+            type="source"
+            position={Position.Right}
+            className="!h-2 !w-2 !border-2 !border-background !bg-foreground/60"
+          />
+        </div>
+        <p className="text-center text-[10.5px] text-muted-foreground">
+          {flow
+            ? `${flow.name} · ${flowFieldCount(flow)} fields`
+            : "No Flow Form selected"}
+        </p>
+      </div>
+    );
+  }
   return (
     <div className="pt-1">
       <div className="relative flex items-center justify-center gap-1.5 rounded-md border border-ai/30 bg-ai/5 px-2.5 py-1.5 text-[11.5px] font-medium text-ai">
@@ -504,6 +546,8 @@ function hasBodyBranches(data: FreeformNodeData): boolean {
   if (cfg.buttonsBlock?.mode === "quick_reply")
     return cfg.buttonsBlock.buttons.length > 0;
   if (cfg.buttonsBlock?.mode === "cta_url") return true;
+  // A Flow CTA renders its own two branch chips.
+  if (cfg.buttonsBlock?.mode === "flow") return true;
   return false;
 }
 

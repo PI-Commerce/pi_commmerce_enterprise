@@ -36,7 +36,9 @@ import type {
   BroadcastRow,
   BroadcastStatus,
 } from "@/lib/broadcasts-seed";
-import { Phone as PhoneIcon, Building2, Radio } from "lucide-react";
+import { Phone as PhoneIcon, Building2, Radio, Workflow } from "lucide-react";
+import { resolveWaTemplate, flowButton } from "@/lib/wa-outputs";
+import { flowById, getFlowForms, prefillableFields } from "@/lib/flow-forms-seed";
 
 export const Route = createFileRoute("/broadcasts")({
   component: BroadcastsPage,
@@ -774,6 +776,10 @@ function CreateBroadcastDialog({
                 <p className="text-[11px] text-muted-foreground">
                   Approved templates only. Variables in the template are filled from CSV columns of the same name.
                 </p>
+                {/* A Flow button means the recipient lands in a form rather than
+                    on a link. Prefill follows the same CSV-column convention as
+                    body variables — there is no separate mapping step here. */}
+                <FlowFormNotice channel={channel} assetId={assetId} />
               </div>
 
               {/* Sender identity — derived from the channel + template.
@@ -884,6 +890,44 @@ function Section({ title, children }: { title: string; children: React.ReactNode
  *   RCS      — RCS Agent + provider (JIO / Netcore-VI) are registered against
  *              the template. Also derived.
  */
+/**
+ * Shown under the template picker when the selected WhatsApp template opens a
+ * Flow Form, so the sender knows recipients land in a form — and which CSV
+ * columns seed its first screen.
+ */
+function FlowFormNotice({ channel, assetId }: { channel: Channel; assetId: string }) {
+  if (channel !== "whatsapp" || !assetId) return null;
+  const btn = flowButton(resolveWaTemplate(assetId));
+  if (!btn) return null;
+  const flow = flowById(getFlowForms(), btn.flowId);
+  const prefill = flow ? prefillableFields(flow) : [];
+  return (
+    <div className="mt-2 rounded-md border border-ai/30 bg-ai/5 px-2.5 py-2">
+      <p className="flex items-center gap-1.5 text-[11.5px] font-medium text-foreground">
+        <Workflow className="h-3 w-3 text-ai" />
+        Opens a Flow Form{flow ? `: ${flow.name}` : ""}
+      </p>
+      <p className="mt-0.5 text-[11px] text-muted-foreground">
+        {prefill.length > 0 ? (
+          <>
+            Add{" "}
+            {prefill.map((f, i) => (
+              <span key={f.name}>
+                {i > 0 && ", "}
+                <span className="font-mono text-foreground">{f.name}</span>
+              </span>
+            ))}{" "}
+            {prefill.length === 1 ? "as a CSV column" : "as CSV columns"} to prefill the form. Optional —
+            unmapped fields just start empty.
+          </>
+        ) : (
+          "None of this Flow's fields can be prefilled, so recipients fill it from scratch."
+        )}
+      </p>
+    </div>
+  );
+}
+
 function SenderIdentityCard({ channel, assetId }: { channel: Channel; assetId: string }) {
   const waba = useWabaConnection();
 

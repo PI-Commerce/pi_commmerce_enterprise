@@ -218,6 +218,13 @@ export type PresetConfig = {
   waBody?: string;
   /** Whole hours (1–24) the node waits for a reply before taking the "Timeout" path. */
   waTimeoutHours?: number;
+  // ---- WhatsApp Flow Form (template FLOW button) ----
+  /**
+   * Seeds the Flow Form's first screen via Meta's `flow_action_payload.data`.
+   * Keyed by the Flow component's `name`. Optional end to end — Meta treats the
+   * payload as optional, so an unmapped field just renders empty.
+   */
+  waFlowPrefill?: PresetVarMap[];
   // ---- WhatsApp Freeform Workflow core ----
   /** Selected Freeform Workflow id (only "ready"-state workflows are pickable). */
   ffWorkflowId?: string;

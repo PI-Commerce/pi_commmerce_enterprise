@@ -70,6 +70,10 @@ export const CHANNEL_EVENTS: Record<WebhookChannel, { id: string; label: string 
     { id: "delivery_status", label: "Delivery Status" },
     { id: "incoming",        label: "Incoming Messages" },
     { id: "url_click",       label: "URL Clicks" },
+    // Flow Form submissions. Meta delivers these as `interactive.nfm_reply`
+    // inside Incoming Messages; we surface them as their own bucket so a
+    // merchant can subscribe to form data without taking every inbound text.
+    { id: "flow_response",   label: "Flow Responses" },
   ],
   sms: [
     { id: "delivery_status", label: "Delivery Status" },

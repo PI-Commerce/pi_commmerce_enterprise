@@ -18,6 +18,7 @@ import { smsPlaceholders } from "./sms-templates";
 import { resolveRcsTemplate } from "./rcs-store";
 import { templateButtons, templatePlaceholders, type RcsTemplate } from "./rcs-templates";
 import { getFreeformWorkflow, getFreeformCampaignOutputs } from "./freeform-types";
+import { flowById, flowFields, getFlowForms } from "./flow-forms-seed";
 
 /**
  * Whether a template button produces a usable inbound signal we can branch on.
@@ -26,12 +27,22 @@ import { getFreeformWorkflow, getFreeformCampaignOutputs } from "./freeform-type
  *    through its tracking domain and logs every tap). Branchable unless the merchant
  *    explicitly opted out of tracking on that button (clickTracking === false).
  *  - Phone Number (Call): no native WhatsApp webhook, never branchable.
- *  - Link Flow: legacy, not offered in v1, never branchable.
+ *  - Link Flow: NOT branchable in this sense. A Flow button's signal is not a
+ *    button tap — Meta emits `interactive.nfm_reply` with the submitted payload
+ *    when the customer finishes the form, which can be minutes later. It gets
+ *    its own stable handle instead (see FLOW_OUTPUT / whatsappOutputs), kept
+ *    outside the positional `btn_*` sequence so that adding a Flow button to a
+ *    live template never shifts the button indices saved campaigns reference.
  */
 export function isBranchableButton(b: TemplateButton): boolean {
   if (b.type === "Quick Reply") return true;
   if (b.type === "URL") return b.clickTracking !== false;
   return false;
+}
+
+/** The Flow button on a template, if it has one (Meta allows at most one). */
+export function flowButton(t?: WaTemplate): TemplateButton | undefined {
+  return (t?.buttons ?? []).find((b) => b.type === "Link Flow");
 }
 
 /** Resolve by template id (showcase campaigns store ids) or by name (the journey
@@ -80,10 +91,31 @@ export const waTimeoutLabel = (h: number) => `${h} ${h === 1 ? "hour" : "hours"}
  *  it dangling — nothing forces a target. */
 const FAILURE_OUTPUT: NodeOutput = { id: "failure", label: "Failure", kind: "outcome" };
 
+/** The customer opened the Flow Form and submitted it — Meta's `nfm_reply`.
+ *  Deliberately NOT a `btn_*` handle: see isBranchableButton. */
+export const FLOW_OUTPUT: NodeOutput = { id: "flow_completed", label: "Flow Submitted", kind: "outcome" };
+
 export function whatsappOutputs(template?: WaTemplate): NodeOutput[] {
   const branchable = (template?.buttons ?? []).filter(isBranchableButton);
   const buttonHandles = branchable.map((b, i) => ({ id: `btn_${i}`, label: b.text, kind: "outcome" as const }));
-  return [...buttonHandles, REPLY_OUTPUT, NO_RESPONSE_OUTPUT, FAILURE_OUTPUT];
+  const flow = flowButton(template) ? [FLOW_OUTPUT] : [];
+  return [...buttonHandles, ...flow, REPLY_OUTPUT, NO_RESPONSE_OUTPUT, FAILURE_OUTPUT];
+}
+
+/**
+ * Handles that represent the customer engaging with the message — a typed
+ * reply, a tracked button tap, or a submitted Flow Form. All three keep the
+ * 24-hour service window open, which is what the canvas needs to know before
+ * it will let a freeform/AI-chat node follow.
+ */
+export function isEngagementHandle(handle?: string | null): boolean {
+  return handle === REPLY_OUTPUT.id || handle === FLOW_OUTPUT.id || (handle ?? "").startsWith("btn_");
+}
+
+/** Handles an author must wire on a WhatsApp node — every tracked button plus
+ *  a Flow submission. Leaving one dangling drops a live lead on the floor. */
+export function isRequiredWiringHandle(id: string): boolean {
+  return id.startsWith("btn_") || id === FLOW_OUTPUT.id;
 }
 
 /**
@@ -266,6 +298,19 @@ export function deriveNodeOutcomeVariables(
       const template = config?.waMode === "freeform" ? undefined : resolveWaTemplate(config?.waTemplate);
       const hasBranchable = (template?.buttons ?? []).some(isBranchableButton);
       if (hasBranchable) vars.push({ key: `${ns}.button`, source });
+      // A Flow button adds the submitted form payload. `response_json` for a
+      // static Flow is flat and keyed by component name, so each named input
+      // becomes one variable under a `.flow.` segment — namespaced so it can't
+      // collide with `.button` / `.delivery_state` / an SMS `.var.*`.
+      const flowBtn = flowButton(template);
+      if (flowBtn) {
+        const flow = flowById(getFlowForms(), flowBtn.flowId);
+        vars.push({ key: `${ns}.flow_submitted`, source });
+        if (flow) {
+          vars.push({ key: `${ns}.flow_submitted_at`, source });
+          for (const f of flowFields(flow)) vars.push({ key: `${ns}.flow.${f.name}`, source });
+        }
+      }
     } else if (kind === "voiceCall") {
       // Tech defaults present on every voice node…
       vars.push({ key: `${ns}.call_status`, source });   // Pending | Running | Failed | Completed

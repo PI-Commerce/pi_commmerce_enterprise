@@ -13,6 +13,7 @@ import {
   Layers,
   Clock,
   type LucideIcon,
+  ClipboardList,
 } from "lucide-react";
 import type { FreeformNodeKind } from "@/lib/freeform-types";
 import { FREEFORM_NODE_LABELS } from "@/lib/freeform-types";

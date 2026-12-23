@@ -22,7 +22,7 @@ import { cn } from "@/lib/utils";
 import {
   Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, CircleDashed, CircleDot,
   ExternalLink, FileText, MessageCircle, MessageSquare, MessageSquareText,
-  Phone, PhoneCall, PhoneMissed, Reply, Sparkles, Video,
+  Phone, PhoneCall, PhoneMissed, Reply, Sparkles, Video, Workflow,
 } from "lucide-react";
 import {
   formatIso,
@@ -243,6 +243,32 @@ function ChatBubble({
       </div>
     );
   }
+  // A submitted Flow Form — Meta's `nfm_reply`. Render the answers as a field
+  // list; the whole point of the feature is that an agent can read them here
+  // without opening the campaign.
+  if (!isOut && msg.flowReply) {
+    return (
+      <div className="flex justify-start">
+        <div className={cn("max-w-[75%] rounded-2xl px-3 py-2 text-[13px] shadow-sm", tint)}>
+          <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-border bg-background/70 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+            <Workflow className="h-2.5 w-2.5" /> Submitted form
+          </div>
+          <p className="leading-snug text-foreground">{msg.flowReply.flowName}</p>
+          <dl className="mt-1.5 space-y-1 rounded-lg bg-background/50 px-2 py-1.5">
+            {msg.flowReply.fields.map((f) => (
+              <div key={f.label} className="flex items-baseline justify-between gap-3">
+                <dt className="shrink-0 text-[10.5px] text-muted-foreground">{f.label}</dt>
+                <dd className="min-w-0 truncate text-right text-[11.5px] text-foreground">{f.value}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="mt-1 flex items-center gap-1 text-[10px] text-muted-foreground">
+            <span>{formatIso(msg.at)}</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
     <div className={cn("flex flex-col gap-1", isOut ? "items-end" : "items-start")}>
       <div className={cn("max-w-[75%] rounded-2xl px-3 py-2 text-[13px] shadow-sm", tint)}>
@@ -376,12 +402,23 @@ function TemplateHeader({
   );
 }
 
+/** Icon per template-button kind. A map rather than a ternary chain so adding
+ *  a kind is a compile-time prompt, not a silent wrong glyph. */
+const BUTTON_ICONS: Record<NonNullable<WaTemplatePreview["buttons"]>[number]["kind"], typeof Reply> = {
+  quick_reply: Reply,
+  url: ExternalLink,
+  phone: Phone,
+  flow: Workflow,
+};
+
 function TemplateButton({
   btn,
 }: {
   btn: NonNullable<WaTemplatePreview["buttons"]>[number];
 }) {
-  const Icon = btn.kind === "quick_reply" ? Reply : btn.kind === "url" ? ExternalLink : Phone;
+  // Explicit map, not a ternary chain with a Phone fallback — a new button
+  // kind must declare its icon rather than silently rendering a handset.
+  const Icon = BUTTON_ICONS[btn.kind] ?? Reply;
   return (
     <div className="flex items-center justify-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-ai">
       <Icon className="h-3.5 w-3.5" />

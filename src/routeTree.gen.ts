@@ -14,6 +14,7 @@ import { Route as TemplatesRouteImport } from './routes/templates'
 import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as ReportsRouteImport } from './routes/reports'
 import { Route as IntegrationsRouteImport } from './routes/integrations'
+import { Route as FlowFormsRouteImport } from './routes/flow-forms'
 import { Route as DeveloperRouteImport } from './routes/developer'
 import { Route as ChannelsRouteImport } from './routes/channels'
 import { Route as CampaignsRouteImport } from './routes/campaigns'
@@ -61,6 +62,11 @@ const ReportsRoute = ReportsRouteImport.update({
 const IntegrationsRoute = IntegrationsRouteImport.update({
   id: '/integrations',
   path: '/integrations',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FlowFormsRoute = FlowFormsRouteImport.update({
+  id: '/flow-forms',
+  path: '/flow-forms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const DeveloperRoute = DeveloperRouteImport.update({
@@ -189,6 +195,7 @@ export interface FileRoutesByFullPath {
   '/campaigns': typeof CampaignsRouteWithChildren
   '/channels': typeof ChannelsRouteWithChildren
   '/developer': typeof DeveloperRoute
+  '/flow-forms': typeof FlowFormsRoute
   '/integrations': typeof IntegrationsRouteWithChildren
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
@@ -216,6 +223,7 @@ export interface FileRoutesByTo {
   '/audiences': typeof AudiencesRoute
   '/broadcasts': typeof BroadcastsRoute
   '/developer': typeof DeveloperRoute
+  '/flow-forms': typeof FlowFormsRoute
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
   '/templates': typeof TemplatesRoute
@@ -246,6 +254,7 @@ export interface FileRoutesById {
   '/campaigns': typeof CampaignsRouteWithChildren
   '/channels': typeof ChannelsRouteWithChildren
   '/developer': typeof DeveloperRoute
+  '/flow-forms': typeof FlowFormsRoute
   '/integrations': typeof IntegrationsRouteWithChildren
   '/reports': typeof ReportsRoute
   '/settings': typeof SettingsRoute
@@ -278,6 +287,7 @@ export interface FileRouteTypes {
     | '/campaigns'
     | '/channels'
     | '/developer'
+    | '/flow-forms'
     | '/integrations'
     | '/reports'
     | '/settings'
@@ -305,6 +315,7 @@ export interface FileRouteTypes {
     | '/audiences'
     | '/broadcasts'
     | '/developer'
+    | '/flow-forms'
     | '/reports'
     | '/settings'
     | '/templates'
@@ -334,6 +345,7 @@ export interface FileRouteTypes {
     | '/campaigns'
     | '/channels'
     | '/developer'
+    | '/flow-forms'
     | '/integrations'
     | '/reports'
     | '/settings'
@@ -365,6 +377,7 @@ export interface RootRouteChildren {
   CampaignsRoute: typeof CampaignsRouteWithChildren
   ChannelsRoute: typeof ChannelsRouteWithChildren
   DeveloperRoute: typeof DeveloperRoute
+  FlowFormsRoute: typeof FlowFormsRoute
   IntegrationsRoute: typeof IntegrationsRouteWithChildren
   ReportsRoute: typeof ReportsRoute
   SettingsRoute: typeof SettingsRoute
@@ -409,6 +422,13 @@ declare module '@tanstack/react-router' {
       path: '/integrations'
       fullPath: '/integrations'
       preLoaderRoute: typeof IntegrationsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/flow-forms': {
+      id: '/flow-forms'
+      path: '/flow-forms'
+      fullPath: '/flow-forms'
+      preLoaderRoute: typeof FlowFormsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/developer': {
@@ -649,6 +669,7 @@ const rootRouteChildren: RootRouteChildren = {
   CampaignsRoute: CampaignsRouteWithChildren,
   ChannelsRoute: ChannelsRouteWithChildren,
   DeveloperRoute: DeveloperRoute,
+  FlowFormsRoute: FlowFormsRoute,
   IntegrationsRoute: IntegrationsRouteWithChildren,
   ReportsRoute: ReportsRoute,
   SettingsRoute: SettingsRoute,

@@ -24,6 +24,13 @@ export type TemplateButton = {
   /** Phone Number buttons: national number + selected country dial code. */
   phone?: string;
   dialCode?: string;
+  /** Link Flow buttons: which mirrored Flow Form this opens (see flow-forms-seed). */
+  flowId?: string;
+  /** Meta's `flow_action`. Always "navigate" here — "data_exchange" needs an
+   *  endpoint, and we only mirror static Flows. */
+  flowAction?: "navigate";
+  /** `flow_action_payload.screen`. Defaults to the Flow's own entry screen. */
+  flowActionScreen?: string;
 };
 
 export type WaTemplate = {
@@ -50,13 +57,16 @@ export type WaTemplate = {
 export const TEMPLATE_CATEGORIES: TemplateCategory[] = ["Marketing", "Utility", "Authentication"];
 
 /**
- * Button types offered in the create form. We expose the three Meta calls a
- * Marketing template needs — Custom (quick reply), Visit website (URL) and Call
- * phone number — and keep the order Meta uses in its "Add button" menu. The
- * "Link Flow" type stays in the union for existing data/journey code, but is no
- * longer addable from the form.
+ * Button types offered in the create form, in the order Meta uses in its
+ * "Add button" menu: Custom (quick reply), Visit website (URL), Call phone
+ * number, and Flow — which opens a Flow Form inside WhatsApp.
  */
-export const TEMPLATE_BUTTON_TYPES: TemplateButtonType[] = ["Quick Reply", "URL", "Phone Number"];
+export const TEMPLATE_BUTTON_TYPES: TemplateButtonType[] = [
+  "Quick Reply",
+  "URL",
+  "Phone Number",
+  "Link Flow",
+];
 
 /** Friendly labels (the WhatsApp button names Meta shows) for each type. */
 export const BUTTON_TYPE_LABELS: Record<TemplateButtonType, string> = {
@@ -194,6 +204,7 @@ const FINTECH_TEMPLATE_NAMES = new Set<string>([
   "application_link_v1", "lead_urgency_v1", "lead_offer_v1", "lead_followup_v1", "awareness_v1",
   // BFSI · Insurance Renewal
   "renewal_link_v1", "renewal_benefits_v1", "renewal_savings_v1", "renewal_followup_v1",
+  "loan_eligibility_flow_v1",
   // BFSI · Upsell / Cross-Sell
   "offer_apply_v1", "upsell_offer_v1", "upsell_urgency_v1",
   // BFSI · Collections
@@ -386,6 +397,17 @@ const RAW_SEED_TEMPLATES: WaTemplate[] = [
     buttons: [{ type: "URL", text: "Renew & save" }, { type: "Quick Reply", text: "Remind me later" }] },
   { id: "10248298000204", name: "renewal_followup_v1", category: "Utility", language: "en", format: "TEXT", status: "Approved", createdAt: "13 Jun 2026",
     body: "Hi {{1}}, a quick reminder that your {{2}} policy is still pending renewal. Let us know if you'd like help.", footer: "Paytm Insurance" },
+
+  // Retail · Flow Form capture. Opens the "Book a Service Slot" Flow Form.
+  { id: "10248301552094", name: "service_booking_flow_v1", category: "Utility", language: "en", format: "TEXT", status: "Approved", createdAt: "02 Dec 2026",
+    body: "Hi {{1}}, your {{2}} is due for a service visit. Pick a slot that works for you — takes under a minute.", footer: "ACME Retail",
+    buttons: [{ type: "Link Flow", text: "Pick a slot", flowId: "1284907361204858", flowAction: "navigate", flowActionScreen: "SLOT" }] },
+
+  // BFSI · Flow Form capture. Opens the "Personal Loan Eligibility" Flow Form
+  // on its first screen.
+  { id: "10248298000205", name: "loan_eligibility_flow_v1", category: "Marketing", language: "en", format: "TEXT", status: "Approved", createdAt: "18 Nov 2026",
+    body: "Hi {{1}}, you're pre-qualified for a personal loan up to ₹{{2}}. Check your exact eligibility in under a minute — no paperwork.", footer: "Paytm Money",
+    buttons: [{ type: "Link Flow", text: "Check eligibility", flowId: "1284907361204857", flowAction: "navigate", flowActionScreen: "APPLICANT" }] },
 
   // BFSI · Upsell / Cross-Sell
   { id: "10248298000301", name: "offer_apply_v1", category: "Utility", language: "en", format: "TEXT", status: "Approved", createdAt: "12 Jun 2026",
@@ -598,6 +620,7 @@ export function buttonFieldErrors(buttons: TemplateButton[]): string[] {
     if (!b.text.trim()) errors.push(`Button ${n}: add button text.`);
     if (b.type === "URL" && !b.url?.trim()) errors.push(`Button ${n}: add a website URL.`);
     if (b.type === "Phone Number" && !b.phone?.trim()) errors.push(`Button ${n}: add a phone number.`);
+    if (b.type === "Link Flow" && !b.flowId?.trim()) errors.push(`Button ${n}: pick a Flow Form.`);
   });
   // Duplicate button text (case-insensitive) — Meta blocks identical labels.
   const counts = new Map<string, number>();

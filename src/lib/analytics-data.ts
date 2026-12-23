@@ -188,6 +188,11 @@ function waHandleBaseWeight(handle: string): number {
     return 1.7;
   if (handle === "reply_received") return 0.8;
   if (handle.startsWith("btn_")) return 1.1;
+  // Submitting a Flow Form is a heavier ask than tapping a button — the
+  // customer has to open the form and fill it in — so it lands below a plain
+  // tap but above a typed reply. Its own weight, deliberately: reusing the
+  // `btn_` number would overstate completions in the Sankey.
+  if (handle === "flow_completed") return 0.9;
   return 1;
 }
 

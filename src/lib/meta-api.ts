@@ -28,10 +28,13 @@ import type {
   ProductVisibility,
 } from "./catalog-seed";
 
-const TOKEN   = (import.meta.env.VITE_META_ACCESS_TOKEN as string | undefined) ?? "";
-const BM_ID   = (import.meta.env.VITE_META_BUSINESS_ID  as string | undefined) ?? "";
-const VERSION = (import.meta.env.VITE_META_API_VERSION  as string | undefined) ?? "v23.0";
-const REAL    = import.meta.env.VITE_USE_REAL_META === "true";
+const TOKEN =
+  (import.meta.env.VITE_META_ACCESS_TOKEN as string | undefined) ?? "";
+const BM_ID =
+  (import.meta.env.VITE_META_BUSINESS_ID as string | undefined) ?? "";
+const VERSION =
+  (import.meta.env.VITE_META_API_VERSION as string | undefined) ?? "v23.0";
+const REAL = import.meta.env.VITE_USE_REAL_META === "true";
 
 /** True only when the flag is on AND the two required vars are present. The
  *  UI reads this once at render time and switches between seed and live. */
@@ -57,7 +60,7 @@ async function metaFetch(
   const init: RequestInit = {
     method,
     headers: {
-      "Authorization": `Bearer ${TOKEN}`,
+      Authorization: `Bearer ${TOKEN}`,
       ...(body ? { "Content-Type": "application/json" } : {}),
     },
     ...(body ? { body: JSON.stringify(body) } : {}),
@@ -65,9 +68,16 @@ async function metaFetch(
   const res = await fetch(url, init);
   const text = await res.text();
   let json: unknown = undefined;
-  try { json = text ? JSON.parse(text) : undefined; } catch { /* non-JSON */ }
+  try {
+    json = text ? JSON.parse(text) : undefined;
+  } catch {
+    /* non-JSON */
+  }
   if (!res.ok) {
-    const err = (json as { error?: { message?: string } })?.error?.message ?? text ?? res.statusText;
+    const err =
+      (json as { error?: { message?: string } })?.error?.message ??
+      text ??
+      res.statusText;
     throw new Error(`Meta ${method} ${path} failed (${res.status}): ${err}`);
   }
   return json;
@@ -109,7 +119,7 @@ type MetaProduct = {
   name?: string;
   description?: string;
   brand?: string;
-  price?: string;          // formatted, e.g. "₹1.00"
+  price?: string; // formatted, e.g. "₹1.00"
   sale_price?: string;
   currency?: string;
   availability?: string;
@@ -140,7 +150,9 @@ function toMinorUnits(amount: number): number {
 }
 
 function fromMetaProduct(raw: MetaProduct): CatalogProduct {
-  const currency = ((raw.currency ?? "INR").toUpperCase() as CatalogProduct["currency"]) ?? "INR";
+  const currency =
+    ((raw.currency ?? "INR").toUpperCase() as CatalogProduct["currency"]) ??
+    "INR";
   return {
     id: raw.id,
     retailerId: raw.retailer_id ?? raw.id,
@@ -150,9 +162,9 @@ function fromMetaProduct(raw: MetaProduct): CatalogProduct {
     price: parseMetaPrice(raw.price),
     salePrice: raw.sale_price ? parseMetaPrice(raw.sale_price) : undefined,
     currency,
-    availability: ((raw.availability ?? "in stock") as ProductAvailability),
-    condition: ((raw.condition ?? "new") as ProductCondition),
-    visibility: ((raw.visibility ?? "published") as ProductVisibility),
+    availability: (raw.availability ?? "in stock") as ProductAvailability,
+    condition: (raw.condition ?? "new") as ProductCondition,
+    visibility: (raw.visibility ?? "published") as ProductVisibility,
     imageUrl: raw.image_url ?? "",
     url: raw.url ?? "",
     gtin: raw.gtin,
@@ -164,24 +176,26 @@ function fromMetaProduct(raw: MetaProduct): CatalogProduct {
 
 function toMetaProductPayload(p: CatalogProduct): Record<string, unknown> {
   return {
-    retailer_id:  p.retailerId,
-    name:         p.name,
-    description:  p.description,
-    brand:        p.brand || undefined,
-    price:        toMinorUnits(p.price),
+    retailer_id: p.retailerId,
+    name: p.name,
+    description: p.description,
+    brand: p.brand || undefined,
+    price: toMinorUnits(p.price),
     ...(p.salePrice ? { sale_price: toMinorUnits(p.salePrice) } : {}),
-    currency:     p.currency,
+    currency: p.currency,
     availability: p.availability,
-    condition:    p.condition,
-    visibility:   p.visibility,
-    image_url:    p.imageUrl,
-    url:          p.url,
+    condition: p.condition,
+    visibility: p.visibility,
+    image_url: p.imageUrl,
+    url: p.url,
     ...(p.gtin ? { gtin: p.gtin } : {}),
-    inventory:    p.inventory,
+    inventory: p.inventory,
   };
 }
 
-export async function fetchCatalogProducts(catalogId: string): Promise<CatalogProduct[]> {
+export async function fetchCatalogProducts(
+  catalogId: string,
+): Promise<CatalogProduct[]> {
   const res = (await metaFetch(
     "GET",
     `/${catalogId}/products?fields=${PRODUCT_FIELDS}&limit=100`,
@@ -223,18 +237,25 @@ type MetaProductSet = {
   filter?: string; // JSON string
 };
 
-function fromMetaSet(raw: MetaProductSet, productByRetailerId: Map<string, string>): CatalogSet {
+function fromMetaSet(
+  raw: MetaProductSet,
+  productByRetailerId: Map<string, string>,
+): CatalogSet {
   // Try to extract retailer_ids from a `retailer_id: {is_any: [...]}` filter.
   // Anything more complex (price ranges, dynamic sets) we leave empty.
   let productIds: string[] = [];
   if (raw.filter) {
     try {
-      const f = JSON.parse(raw.filter) as { retailer_id?: { is_any?: string[] } };
+      const f = JSON.parse(raw.filter) as {
+        retailer_id?: { is_any?: string[] };
+      };
       const ids = f.retailer_id?.is_any ?? [];
       productIds = ids
         .map((rid) => productByRetailerId.get(rid))
         .filter((x): x is string => !!x);
-    } catch { /* non-JSON filter */ }
+    } catch {
+      /* non-JSON filter */
+    }
   }
   return {
     id: raw.id,
@@ -267,10 +288,85 @@ export async function createCatalogSet(
   const filter = JSON.stringify({
     retailer_id: { is_any: retailerIds },
   });
-  const r = (await metaFetch(
-    "POST",
-    `/${catalogId}/product_sets`,
-    { name, filter },
-  )) as { id: string };
+  const r = (await metaFetch("POST", `/${catalogId}/product_sets`, {
+    name,
+    filter,
+  })) as { id: string };
   return { id: r.id };
+}
+
+/* ------------------------------------------------------------------ */
+/* Flow Forms — preview links                                          */
+/* ------------------------------------------------------------------ */
+
+/** Graph's shape for `GET /{FLOW-ID}?fields=preview`. */
+type MetaFlowPreview = {
+  preview?: { preview_url?: string; expires_at?: string };
+  id?: string;
+};
+
+export type FlowPreviewLink = {
+  url: string;
+  /** ISO timestamp. Meta expires preview links after 30 days. */
+  expiresAt: string | null;
+};
+
+/**
+ * Fetch a shareable preview link for a Flow.
+ *
+ * Meta renders the Flow itself at this URL and explicitly supports embedding it
+ * in another application, which is the only way to get a faithful — and, with
+ * `interactive`, actually runnable — preview outside WhatsApp. The link is
+ * public but unguessable, and expires after 30 days; `invalidate` mints a fresh
+ * one and kills the old.
+ *
+ * Only callable in real-Meta mode: there is no seed fallback because a preview
+ * URL is a live Meta artifact, not data we can mock.
+ */
+export async function fetchFlowPreview(
+  flowId: string,
+  opts?: { invalidate?: boolean },
+): Promise<FlowPreviewLink> {
+  const q = opts?.invalidate ? "&invalidate=true" : "";
+  const json = (await metaFetch(
+    "GET",
+    `/${flowId}?fields=preview${q}`,
+  )) as MetaFlowPreview;
+  const url = json?.preview?.preview_url;
+  if (!url) throw new Error("Meta returned no preview URL for this Flow.");
+  return { url, expiresAt: json.preview?.expires_at ?? null };
+}
+
+/**
+ * Decorate a preview URL with the options Meta's own Flow Builder exposes.
+ *  - `interactive` turns the static render into a runnable preview.
+ *  - `debug` adds Meta's actions panel (navigation + endpoint payloads).
+ *  - `flow_action` / `flow_action_payload` seed the first screen, mirroring
+ *    what a template's FLOW button would send.
+ * `phone_number` and `flow_token` are deliberately omitted — both are only
+ * required for endpoint-powered Flows, which this mirror does not support.
+ */
+export function flowPreviewUrl(
+  base: string,
+  opts?: {
+    interactive?: boolean;
+    debug?: boolean;
+    screen?: string;
+    data?: Record<string, unknown>;
+  },
+): string {
+  const u = new URL(base);
+  if (opts?.interactive) u.searchParams.set("interactive", "true");
+  if (opts?.debug) u.searchParams.set("debug", "true");
+  if (opts?.screen) {
+    u.searchParams.set("flow_action", "navigate");
+    u.searchParams.set(
+      "flow_action_payload",
+      // Meta documents this as encodeURIComponent-escaped, but searchParams
+      // escapes on serialize — encoding here too yields %257B and Meta reads a
+      // corrupt payload. Pass raw JSON and let the URL do the one escape.
+      JSON.stringify({ screen: opts.screen, data: opts.data ?? {} }),
+    );
+  }
+  return u.toString();
 }

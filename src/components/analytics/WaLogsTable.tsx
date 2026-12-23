@@ -116,6 +116,8 @@ export function WaLogsTable({ refs }: { refs: WaRef[] }) {
               <th className="px-3 py-2 font-medium">URL clicked at</th>
               <th className="px-3 py-2 font-medium">Quick-reply button</th>
               <th className="px-3 py-2 font-medium">Quick-reply at</th>
+              <th className="px-3 py-2 font-medium">Flow Form</th>
+              <th className="px-3 py-2 font-medium">Flow submitted at</th>
               <th className="px-3 py-2 font-medium">Failed at</th>
               <th className="px-3 py-2 font-medium">Last Updated</th>
               <th className="px-3 py-2 font-medium">Error code</th>
@@ -125,7 +127,7 @@ export function WaLogsTable({ refs }: { refs: WaRef[] }) {
           <tbody>
             {filtered.length === 0 ? (
               <tr>
-                <td colSpan={20} className="px-4 py-12 text-center text-muted-foreground">
+                <td colSpan={22} className="px-4 py-12 text-center text-muted-foreground">
                   No messages match your filters.
                 </td>
               </tr>
@@ -152,6 +154,8 @@ export function WaLogsTable({ refs }: { refs: WaRef[] }) {
                   <td className="whitespace-nowrap px-3 py-2.5 text-[11.5px] text-muted-foreground">{m.urlClickedAt ?? "—"}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-[11.5px] text-muted-foreground">{m.quickReplyButtonLabel ?? "—"}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-[11.5px] text-muted-foreground">{m.quickReplyClickedAt ?? "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-[11.5px] text-muted-foreground">{m.flowName ?? "—"}</td>
+                  <td className="whitespace-nowrap px-3 py-2.5 text-[11.5px] text-muted-foreground">{m.flowSubmittedAt ?? "—"}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-[11.5px] text-muted-foreground">{m.failedAt ?? "—"}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-[11.5px] text-muted-foreground">{m.lastUpdated}</td>
                   <td className="whitespace-nowrap px-3 py-2.5 font-mono text-[11.5px] text-muted-foreground">{m.errorCode ?? "—"}</td>

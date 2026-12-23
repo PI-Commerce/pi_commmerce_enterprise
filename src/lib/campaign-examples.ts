@@ -1557,6 +1557,69 @@ const C_HANDOFF = buildCampaign("Support · WhatsApp with human handoff", [
   ed("handoff", "end"),
 ]);
 
+
+/* ---- Retail · Service Visit Booking (Flow Form) ------------------------- */
+/**
+ * The Flow Form journey. A WhatsApp template carrying a FLOW button opens
+ * "Book a Service Slot" in-chat; the lead fills the form without leaving
+ * WhatsApp and the submitted answers come back as one `nfm_reply`.
+ *
+ * Two things this campaign exists to show:
+ *  - `flow_completed` is its own branch, separate from `reply_received`. A
+ *    submitted form and a typed message are different events, so they route
+ *    differently.
+ *  - The submitted fields are addressable downstream. The Conditional routes on
+ *    `whatsapp_1.flow.time_slot` — the `time_slot` component of the Flow —
+ *    which is the whole point of capturing structured data instead of free text.
+ */
+const C_SERVICEBOOK = buildCampaign("Retail · Service Visit Booking", [
+  sStart(),
+  sAud("CSV · warranty expiring", ["appliance", "warranty_expiry", "pincode"]),
+  sWa("waBook", "WhatsApp Flow Form invite", "WhatsApp · pick a service slot", "service_booking_flow_v1", {
+    vars: [
+      { v: "name", def: "contact.first_name" },
+      { v: "appliance", def: "contact.appliance" },
+    ],
+  }),
+  sCond("slot", "Route on chosen slot", "whatsapp_1.flow.time_slot", [
+    { id: "morning", label: "Morning crew", value: "morning" },
+    { id: "afternoon", label: "Afternoon crew", value: "afternoon" },
+    { id: "evening", label: "Evening crew", value: "evening" },
+  ]),
+  sSms("smsBooked", "SMS booking confirmation", "SMS · slot confirmed", SMS_ORDER_CONFIRM, {
+    vars: [
+      { v: "name", def: "contact.first_name" },
+      { v: "order_id", def: "whatsapp_1.flow.preferred_date" },
+      { v: "amount", def: "0", mode: "constant" },
+      { v: "eta", def: "whatsapp_1.flow.time_slot" },
+      { v: "link", def: "picomm.in/visit", mode: "constant" },
+    ],
+  }),
+  // The lead typed instead of opening the form — a human should read it.
+  sReview("review", "Needs review", "Replied in text instead of booking"),
+  sDelay("d1", 24, "Hours"),
+  sWa("waNudge", "WhatsApp booking nudge", "WhatsApp · slot still open", "service_booking_flow_v1", {
+    vars: [
+      { v: "name", def: "contact.first_name" },
+      { v: "appliance", def: "contact.appliance" },
+    ],
+  }),
+  sEnd(),
+], [
+  ed("start", "aud"), ed("aud", "waBook"),
+  // Each WhatsApp outcome is wired explicitly — the Flow submission is the
+  // happy path, a typed reply goes to a human, silence gets one nudge.
+  ed("waBook", "slot", "flow_completed"),
+  ed("waBook", "review", "reply_received"),
+  ed("waBook", "d1", "no_response"),
+  ed("waBook", "end", "failure"),
+  ed("slot", "smsBooked", "morning"),
+  ed("slot", "smsBooked", "afternoon"),
+  ed("slot", "smsBooked", "evening"),
+  ed("smsBooked", "end"), ed("review", "end"),
+  ed("d1", "waNudge"), ed("waNudge", "end"),
+]);
+
 const RAW_EXAMPLE_CAMPAIGNS: Record<string, ExampleCampaign> = {
   // Order here drives the Campaigns-list order (the list staggers `lastEdited` by
   // index). The ACME Corp FCC loyalty campaign leads, followed by the rest of the
@@ -1582,6 +1645,7 @@ const RAW_EXAMPLE_CAMPAIGNS: Record<string, ExampleCampaign> = {
   c_ex15: C_PRICEDROP,
   c_ex16: C_BACKINSTOCK,
   c_ex20: C_HANDOFF,
+  c_ex21: C_SERVICEBOOK,
 };
 
 /* ---- normalization ------------------------------------------------------
