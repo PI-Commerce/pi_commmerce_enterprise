@@ -11,11 +11,14 @@ import {
   Package,
   Layers,
   Clock,
+  MapPin,
+  LocateFixed,
   AlertCircle,
   ExternalLink,
   type LucideIcon,
   ClipboardList,
 } from "lucide-react";
+import { LocationCard } from "@/components/whatsapp/LocationCard";
 import { cn } from "@/lib/utils";
 import type {
   FreeformNodeKind,
@@ -56,6 +59,8 @@ const ICONS: Record<FreeformNodeKind, LucideIcon> = {
   video: Video,
   document: FileText,
   list: ListIcon,
+  location: MapPin,
+  location_request: LocateFixed,
   product: Package,
   product_list: Layers,
   delay: Clock,
@@ -259,6 +264,44 @@ function NodeBody({ data }: { data: FreeformNodeData }) {
         </div>
       );
 
+    case "location":
+      return (
+        <div className="border-t border-border/60 px-3 py-2.5 text-[12px]">
+          {cfg.latitude || cfg.longitude ? (
+            <LocationCard
+              location={{
+                latitude: cfg.latitude,
+                longitude: cfg.longitude,
+                name: cfg.locationName,
+                address: cfg.locationAddress,
+              }}
+              className="rounded-md border border-border bg-background"
+            />
+          ) : (
+            <Placeholder>Add a latitude and longitude…</Placeholder>
+          )}
+        </div>
+      );
+
+    case "location_request":
+      return (
+        <div className="space-y-2 border-t border-border/60 px-3 py-2.5 text-[12px]">
+          {cfg.body ? (
+            <p className="whitespace-pre-wrap break-words text-foreground/90 line-clamp-4">
+              {cfg.body}
+            </p>
+          ) : (
+            <Placeholder>Body required</Placeholder>
+          )}
+          <div className="flex items-center justify-center gap-1.5 rounded-md border border-border bg-background px-2 py-1.5 text-[11.5px] font-medium text-ai">
+            <MapPin className="h-3 w-3" /> Send location
+          </div>
+          <BranchChips
+            primary={{ id: "location_shared", label: "Location shared" }}
+          />
+        </div>
+      );
+
     case "product": {
       const p = cfg.productRetailerId
         ? SEED_PRODUCTS.find((x) => x.retailerId === cfg.productRetailerId)
@@ -290,7 +333,7 @@ function NodeBody({ data }: { data: FreeformNodeData }) {
           ) : (
             <Placeholder>Pick a catalog item…</Placeholder>
           )}
-          <CatalogBranchChips />
+          <BranchChips primary={{ id: "cart_sent", label: "Cart sent" }} />
         </div>
       );
     }
@@ -365,7 +408,7 @@ function NodeBody({ data }: { data: FreeformNodeData }) {
           ) : (
             <Placeholder>Pick a product set…</Placeholder>
           )}
-          <CatalogBranchChips />
+          <BranchChips primary={{ id: "cart_sent", label: "Cart sent" }} />
         </div>
       );
     }
@@ -440,20 +483,19 @@ function MediaThumb({
   );
 }
 
-/** Two chips rendered inside SPM and MPM node bodies, each with its own
- *  source handle. "Cart sent" (green) fires on the Meta order webhook;
- *  "Text reply received" (muted) fires on any inbound text that is not a
- *  cart. Both are wiring-mandatory. Shell default source handle is hidden
- *  for catalog nodes (hasBodyBranches = true below) so authors see every
- *  branch explicitly. */
-
-function CatalogBranchChips() {
+/** Two chips for messages with no buttons of ours to branch on, each with its
+ *  own source handle. The green one is the reply we asked for: "Cart sent"
+ *  (catalog, Meta's order webhook) or "Location shared". "Text reply received"
+ *  (muted) fires when the customer types something instead. Both are
+ *  wiring-mandatory. The shell's default source handle is hidden for these
+ *  nodes (see hasBodyBranches) so authors see every branch explicitly. */
+function BranchChips({ primary }: { primary: { id: string; label: string } }) {
   return (
     <div className="space-y-1.5 pt-1">
       <div className="relative flex items-center justify-center gap-1.5 rounded-md border border-success/40 bg-success/10 px-2.5 py-1.5 text-[11.5px] font-medium text-success">
-        <span>Cart sent</span>
+        <span>{primary.label}</span>
         <Handle
-          id="cart_sent"
+          id={primary.id}
           type="source"
           position={Position.Right}
           className="!h-2 !w-2 !border-2 !border-background !bg-success"
@@ -543,6 +585,8 @@ function hasBodyBranches(data: FreeformNodeData): boolean {
   // Catalog nodes always render the two explicit branch chips (Cart sent,
   // Text reply received) so the shell default source handle must stay hidden.
   if (data.kind === "product" || data.kind === "product_list") return true;
+  // Same for Request location (Location shared, Text reply received).
+  if (data.kind === "location_request") return true;
   if (cfg.buttonsBlock?.mode === "quick_reply")
     return cfg.buttonsBlock.buttons.length > 0;
   if (cfg.buttonsBlock?.mode === "cta_url") return true;

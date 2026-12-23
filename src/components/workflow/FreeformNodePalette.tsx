@@ -12,6 +12,8 @@ import {
   Package,
   Layers,
   Clock,
+  MapPin,
+  LocateFixed,
   type LucideIcon,
   ClipboardList,
 } from "lucide-react";
@@ -38,6 +40,8 @@ const MSG_ICONS: Partial<Record<FreeformNodeKind, LucideIcon>> = {
   video: Video,
   document: FileText,
   list: ListIcon,
+  location: MapPin,
+  location_request: LocateFixed,
   product: Package,
   product_list: Layers,
 };
@@ -48,6 +52,8 @@ const MESSAGE_KINDS: FreeformNodeKind[] = [
   "video",
   "document",
   "list",
+  "location",
+  "location_request",
 ];
 
 /** Catalog message types. Both bind to this WABA's linked catalog; the single

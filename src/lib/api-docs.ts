@@ -194,8 +194,9 @@ const WA_BODY: Param[] = [
   { name: "template_id", type: "string", required: true, description: "Approved WhatsApp template ID." },
   { name: "language",    type: "string", required: true, description: "BCP-47 language code, for example en_US." },
   { name: "from",        type: "string", required: true, description: "WhatsApp phone number ID (WABA sender)." },
-  { name: "records",     type: "array<object>", required: true, description: "Recipients and template variables. Each item: { to, variables, coupon_code }." },
+  { name: "records",     type: "array<object>", required: true, description: "Recipients and template variables. Each item: { to, variables, coupon_code, location }." },
   { name: "records[].coupon_code", type: "string", required: false, description: "The code the customer copies when they tap Copy code. Required on every record when the template has a Copy code button, otherwise leave it out. Max 20 characters." },
+  { name: "records[].location", type: "object", required: false, description: "The place shown on the map: { latitude, longitude, name, address }, all strings. Required on every record when the template has a location header, otherwise leave it out. Latitude is -90 to 90 and longitude is -180 to 180, in decimal degrees." },
 ];
 const SMS_BODY: Param[] = [
   { name: "template_id", type: "string", required: true, description: "Approved DLT-registered SMS template ID." },
@@ -250,6 +251,28 @@ curl -X POST '${BASE_URL}/v1/messages/whatsapp/send' \\
           { "to": "919876500001", "variables": { "1": "Aniket", "2": "20%", "3": "999" }, "coupon_code": "FESTIVE20" },
           { "to": "919876500002", "variables": { "1": "Priya",  "2": "20%", "3": "999" }, "coupon_code": "FESTIVE20" }
         ]
+      }'
+
+# Location template: one place per record, the same or different
+curl -X POST '${BASE_URL}/v1/messages/whatsapp/send' \\
+  -H 'Content-Type: application/json' \\
+  -H 'X-API-Key: pk_YOUR_API_KEY' \\
+  -d '{
+        "template_id": "10248299700301",
+        "language": "en",
+        "from": "PHONE_NUMBER_ID",
+        "records": [
+          {
+            "to": "919876500001",
+            "variables": { "1": "Aniket", "2": "ORD-4471" },
+            "location": {
+              "latitude":  "12.9758",
+              "longitude": "77.6045",
+              "name":      "ACME Store, MG Road",
+              "address":   "12 MG Road, Bengaluru 560001"
+            }
+          }
+        ]
       }'`;
 
 const SMS_REQUEST = `curl -X POST '${BASE_URL}/v1/messages/sms/send' \\
@@ -285,10 +308,10 @@ const WA_FREEFORM_HEADERS: Param[] = [
 const WA_FREEFORM_BODY: Param[] = [
   { name: "wabaNumber",        type: "string", required: true,  description: "Business WhatsApp number, digits only (no leading +). Must match the API key's bound WABA." },
   { name: "to",                type: "string", required: true,  description: "Customer MSISDN, digits only (no leading +). India: 91 followed by 10 digits starting 6 to 9." },
-  { name: "type",              type: "string", required: true,  description: 'One of "Text", "Image", "Video", "Audio", "File", "Document", "Button", "List", "UrlCta". Any other value is rejected.' },
+  { name: "type",              type: "string", required: true,  description: 'One of "Text", "Image", "Video", "Audio", "File", "Document", "Button", "List", "UrlCta", "Location", "LocationRequest". Any other value is rejected.' },
   { name: "message_id_client", type: "string", required: false, description: "Your tracking ID. Max 64 chars. Echoed on every DLR event for this message." },
   { name: "metadata",          type: "object", required: false, description: "Free-form object, max 4 KB. Echoed on every DLR event. Never sent to the customer." },
-  { name: "<type-specific>",   type: "object", required: true,  description: 'The content block matching "type". One of: text, image, video, audio, file, interactive. See per-type samples below.' },
+  { name: "<type-specific>",   type: "object", required: true,  description: 'The content block matching "type". One of: text, image, video, audio, file, location, interactive. See per-type samples below.' },
 ];
 
 const WA_FREEFORM_REQUEST = `curl -X POST '${BASE_URL}/v1/messages/whatsapp/freeform/send' \\
@@ -327,6 +350,37 @@ curl -X POST '${BASE_URL}/v1/messages/whatsapp/freeform/send' \\
             { "type": "reply", "reply": { "id": "cb_yes", "title": "Yes" } },
             { "type": "reply", "reply": { "id": "cb_no",  "title": "No"  } }
           ]}
+        }
+      }'
+
+# Location. name and address are optional
+curl -X POST '${BASE_URL}/v1/messages/whatsapp/freeform/send' \\
+  -H 'Content-Type: application/json' \\
+  -H 'X-API-Key: pk_YOUR_API_KEY' \\
+  -d '{
+        "wabaNumber": "918031149607",
+        "to":         "919914516053",
+        "type":       "Location",
+        "location": {
+          "latitude":  "12.9758",
+          "longitude": "77.6045",
+          "name":      "ACME Store, MG Road",
+          "address":   "12 MG Road, Bengaluru 560001"
+        }
+      }'
+
+# Ask the customer to share their location
+curl -X POST '${BASE_URL}/v1/messages/whatsapp/freeform/send' \\
+  -H 'Content-Type: application/json' \\
+  -H 'X-API-Key: pk_YOUR_API_KEY' \\
+  -d '{
+        "wabaNumber": "918031149607",
+        "to":         "919914516053",
+        "type":       "LocationRequest",
+        "interactive": {
+          "type": "location_request_message",
+          "body": { "text": "Share your location and we will find your nearest store." },
+          "action": { "name": "send_location" }
         }
       }'`;
 
@@ -455,6 +509,7 @@ export const ENDPOINTS: Endpoint[] = [
     notes: [
       'Variables use positional keys ("1", "2", ...) matching the template\'s variable positions.',
       "Templates with a Copy code button need coupon_code on every record. A record where it is missing or longer than 20 characters is rejected with invalid_payload; the other records still go out.",
+      "Templates with a location header need location on every record, with all four fields. A record with a missing field or coordinates out of range is rejected with invalid_payload; the other records still go out. Live locations are not supported.",
       "Copy code taps are not reported in webhooks or analytics. The tap only copies the code on the customer's phone.",
       "Sends are counted in Channel Analytics > WhatsApp exactly like any other send.",
     ],
@@ -466,7 +521,7 @@ export const ENDPOINTS: Endpoint[] = [
     title: "Send WhatsApp Freeform",
     short: "Send a non-templated WhatsApp message inside the 24-hour session window.",
     description:
-      "Sends a single type-discriminated message to a customer whose 24-hour session window is open. Supports text, media (image / video / audio / file / document via public HTTPS URL) and interactive bodies (button, list, URL CTA). Templates stay on Send WhatsApp Template; a template type on this endpoint is rejected 403. Delivery lifecycle (sent, delivered, read, failed) lands on your registered WhatsApp Delivery Status channel webhook, keyed by the message_id returned here.",
+      "Sends a single type-discriminated message to a customer whose 24-hour session window is open. Supports text, media (image / video / audio / file / document via public HTTPS URL), locations and interactive bodies (button, list, URL CTA, location request). Templates stay on Send WhatsApp Template; a template type on this endpoint is rejected 403. Delivery lifecycle (sent, delivered, read, failed) lands on your registered WhatsApp Delivery Status channel webhook, keyed by the message_id returned here.",
     auth: AUTH_LINE,
     headers: WA_FREEFORM_HEADERS,
     pathParams: [],
@@ -482,6 +537,7 @@ export const ENDPOINTS: Endpoint[] = [
       '80 msg/s per client lines up with the industry baseline: Meta WhatsApp Cloud API standard tier is 80 msg/s per phone number (scales to 250 and 1,000 with quality rating), and Twilio Programmable Messaging for WhatsApp defaults to 80 msg/s per sender. Pi matches that default so the middleware does not become the bottleneck below the vendor cap. Higher ceilings on request.',
       '202 ACCEPTED means the message is queued, not delivered. Terminal delivery arrives on the WhatsApp Delivery Status channel webhook, keyed by message_id.',
       'Media attachments are supplied as a public HTTPS mediaURL only. No hosted-key or Meta media-ID passthrough in v1.',
+      'Location needs latitude and longitude as strings in decimal degrees. It cannot carry a caption or buttons. LocationRequest takes a body of up to 1024 characters; WhatsApp sets the button label. The customer\'s location arrives on the Incoming Messages webhook as type "location".',
       'The 24-hour session window is tracked server-side off the last customer-initiated inbound on the (wabaNumber, to) pair. A closed window returns 422 WINDOW_CLOSED with a hint at the template send path. Nothing is queued.',
       'Freeform sends attribute to origin=api in WhatsApp Analytics and are selectable via the source filter.',
       'Validation errors come back as a single 422 with error.fields[] listing every bad field in one response. Numeric error codes are not used on this endpoint; every error carries a stable uppercase string code (WINDOW_CLOSED, WABA_NOT_BOUND, MEDIA_REF_UNSUPPORTED, INVALID_INTERACTIVE_BODY, TEMPLATE_FORBIDDEN, VALIDATION_FAILED, IDEMPOTENCY_CONFLICT, RATE_LIMITED).',

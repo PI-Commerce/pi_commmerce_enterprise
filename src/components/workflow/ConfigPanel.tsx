@@ -26,7 +26,9 @@ import {
 import { toast } from "sonner";
 import type { WorkflowNodeData, NodeKind, PresetConfig, PresetBranch, PresetCondition, PresetVarMap, PresetValueRemap, NodeOutput } from "@/lib/campaign-types";
 import { NODE_LABELS, SAMPLE_WORKFLOW_VARIABLES, branchConditions } from "@/lib/campaign-types";
-import { SEED_TEMPLATES, templatesForWaba, MEDIA_HINTS, validateMediaUrl, couponCodeError, TEMPLATE_LIMITS, type TemplateFormat } from "@/lib/waba-templates";
+import { SEED_TEMPLATES, templatesForWaba, MEDIA_HINTS, validateMediaUrl, couponCodeError, isMediaFormat, TEMPLATE_LIMITS, type MediaFormat } from "@/lib/waba-templates";
+import { LOCATION_FIELDS, locationFieldError, type WaLocation, type WaLocationKey } from "@/lib/wa-location";
+import { LocationCard } from "@/components/whatsapp/LocationCard";
 import { useSelectedWaba, useWorkspaceSession } from "@/lib/waba-store";
 import type { Waba, WorkspaceSession } from "@/lib/waba-onboarding";
 import {
@@ -1547,8 +1549,7 @@ function WhatsAppCore({
   // Media-header templates (IMAGE / VIDEO / DOCUMENT) need one URL per lead, on top
   // of the usual text-variable mapping. Meta accepts either a public URL or an
   // uploaded media ID — we support the URL path only for now.
-  const mediaFormat: Exclude<TemplateFormat, "TEXT"> | null =
-    template && template.format !== "TEXT" ? template.format : null;
+  const mediaFormat: MediaFormat | null = isMediaFormat(template?.format) ? template.format : null;
   const waMediaUrl: PresetVarMap = config?.waMediaUrl ?? { v: "media_url", def: "", mode: "variable" };
   const mediaConstantError =
     mediaFormat && waMediaUrl.mode === "constant" && waMediaUrl.def.trim()
@@ -1585,14 +1586,42 @@ function WhatsAppCore({
     onChange({ config: { ...config, waCouponCode: { v: "coupon_code", def, mode: m ?? waCouponCode.mode } } });
   };
 
+  // A location header has no saved place, so the node has to supply all four
+  // fields. Like the coupon code, this gates the node.
+  const hasLocation = template?.format === "LOCATION";
+  const waLocation = config?.waLocation ?? {};
+  const locationRow = (key: WaLocationKey): PresetVarMap =>
+    waLocation[key] ?? { v: key, def: "", mode: "constant" };
+  const locationConstantError = (key: WaLocationKey) => {
+    const row = locationRow(key);
+    return row.mode === "constant" && row.def.trim() ? locationFieldError(key, row.def) : null;
+  };
+  const locationMapped = LOCATION_FIELDS.every(
+    (f) => !!locationRow(f.key).def.trim() && !locationConstantError(f.key),
+  );
+  const setWaLocation = (key: WaLocationKey, def: string, m?: "variable" | "constant") => {
+    onChange({
+      config: { ...config, waLocation: { ...waLocation, [key]: { v: key, def, mode: m ?? locationRow(key).mode } } },
+    });
+  };
+  // Fixed values show as typed; variables show as {{key}}.
+  const locationPreview: Partial<WaLocation> = Object.fromEntries(
+    LOCATION_FIELDS.map((f) => {
+      const row = locationRow(f.key);
+      return [f.key, row.def && row.mode !== "constant" ? `{{${row.def}}}` : row.def];
+    }),
+  );
+
   // Steps inside the Message card are conditional — the media-header step only
-  // exists for IMAGE/VIDEO/DOCUMENT templates, the coupon step only with a Copy
+  // exists for IMAGE/VIDEO/DOCUMENT templates, the location step only for
+  // LOCATION templates, the coupon step only with a Copy
   // Code button and the Flow prefill step only with a Flow button. Number them by position rather
   // than hand-numbering literals, so adding or reordering a step is one edit.
-  type WaStep = "template" | "media" | "coupon" | "prefill" | "vars";
+  type WaStep = "template" | "media" | "location" | "coupon" | "prefill" | "vars";
   const stepOrder: WaStep[] = [
     "template",
     ...(mediaFormat ? (["media"] as const) : []),
+    ...(hasLocation ? (["location"] as const) : []),
     ...(couponBtn ? (["coupon"] as const) : []),
     ...(flowBtn ? (["prefill"] as const) : []),
     "vars",
@@ -1630,15 +1659,18 @@ function WhatsAppCore({
   useEffect(() => {
     const mediaOk = !mediaFormat || mediaMapped;
     const couponOk = !couponBtn || couponMapped;
+    const locationOk = !hasLocation || locationMapped;
     const err = !numberSelected
       ? "Select a connected WhatsApp number"
       : mediaFormat && !mediaMapped
         ? `Map the ${mediaFormat.toLowerCase()} URL for this template's header`
-        : !couponOk
-          ? "Set the coupon code for this template's Copy code button"
-          : undefined;
-    mark(numberSelected && contentReady && mediaOk && couponOk, err);
-  }, [numberSelected, contentReady, mediaFormat, mediaMapped, couponBtn, couponMapped]);
+        : !locationOk
+          ? "Set the location for this template's header"
+          : !couponOk
+            ? "Set the coupon code for this template's Copy code button"
+            : undefined;
+    mark(numberSelected && contentReady && mediaOk && locationOk && couponOk, err);
+  }, [numberSelected, contentReady, mediaFormat, mediaMapped, hasLocation, locationMapped, couponBtn, couponMapped]);
 
   // Publish the canvas handles (derived from template buttons) AND persist the
   // config so the node restores correctly when reopened.
@@ -1710,9 +1742,10 @@ function WhatsAppCore({
                 value={templateId || undefined}
                 disabled={readOnly}
                 onValueChange={(id) => {
-                  // A code belongs to one offer: never carry it to another template.
-                  if (id !== templateId && config?.waCouponCode) {
-                    onChange({ config: { ...config, waCouponCode: undefined } });
+                  // A code or a place belongs to one message: never carry it to
+                  // another template.
+                  if (id !== templateId && (config?.waCouponCode || config?.waLocation)) {
+                    onChange({ config: { ...config, waCouponCode: undefined, waLocation: undefined } });
                   }
                   setTemplateId(id);
                   setContentReady(true);
@@ -1735,6 +1768,14 @@ function WhatsAppCore({
               {template && (
                 <div className="rounded-lg border border-border bg-muted/30 p-3 text-[12px]">
                   <p className="mb-1 text-[10.5px] uppercase tracking-wider text-muted-foreground">Preview</p>
+                  {hasLocation && (
+                    <LocationCard
+                      location={locationPreview}
+                      namePlaceholder="Place name"
+                      addressPlaceholder="Address"
+                      className="mb-2 rounded-md border border-border bg-background text-foreground"
+                    />
+                  )}
                   {template.header && <p className="mb-1 font-semibold text-foreground">{template.header}</p>}
                   <p className="text-foreground">{template.body}</p>
                   {template.buttons && template.buttons.length > 0 && (
@@ -1801,6 +1842,42 @@ function WhatsAppCore({
                       </p>
                     )}
                   </div>
+                </div>
+              </>
+            )}
+
+            {/* Location: only for templates with a location header. */}
+            {hasLocation && (
+              <>
+                <div className="border-t border-border/60" />
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <StepChip n={stepNo("location")} done={locationMapped} muted={!templateSelected} />
+                    <Label className="flex items-center gap-1 text-[12px] font-medium text-foreground">
+                      Location <span className="text-destructive">*</span>
+                    </Label>
+                  </div>
+                  <p className="text-[10.5px] text-muted-foreground">
+                    Enter one place for everyone, or switch fields to variables to send each customer their own.
+                    Taps on the map aren't reported, so they can't be used as a branch.
+                  </p>
+                  {LOCATION_FIELDS.map((f) => {
+                    const row = locationRow(f.key);
+                    const error = locationConstantError(f.key);
+                    return (
+                      <div key={`${templateId}-${f.key}`} className="space-y-1">
+                        <span className="text-[11px] text-muted-foreground">{f.label}</span>
+                        <VariablePicker
+                          value={row.def}
+                          disabled={readOnly}
+                          allowConstant
+                          mode={row.mode}
+                          onChange={(v, m) => setWaLocation(f.key, v, m)}
+                        />
+                        {error && <p className="text-[11px] text-destructive">{error}</p>}
+                      </div>
+                    );
+                  })}
                 </div>
               </>
             )}

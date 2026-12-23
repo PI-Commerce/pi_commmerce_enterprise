@@ -8,6 +8,8 @@
  * Replied, Failed. Analytics wires these numbers into simple cards; no flow.
  */
 
+import type { WaLocation } from "./wa-location";
+
 export type BroadcastChannel = "whatsapp" | "sms" | "rcs";
 
 export type BroadcastStatus =
@@ -22,6 +24,11 @@ export type BroadcastStatus =
 export type BroadcastCoupon =
   | { mode: "shared"; code: string }
   | { mode: "column"; column: string };
+
+/** One place for every recipient, or each recipient's own from CSV columns. */
+export type BroadcastLocation =
+  | { mode: "shared"; location: WaLocation }
+  | { mode: "column" };
 
 export type BroadcastRow = {
   id: string;
@@ -53,6 +60,8 @@ export type BroadcastRow = {
   phoneNumberId?: string;
   /** WhatsApp templates with a Copy Code button only: where the code came from. */
   coupon?: BroadcastCoupon;
+  /** WhatsApp templates with a location header only: where the place came from. */
+  location?: BroadcastLocation;
   /**
    * Present only when the broadcast was created via the Schedule tab on the
    * Create modal. Pre-formatted for display in the runs table ("Tomorrow,

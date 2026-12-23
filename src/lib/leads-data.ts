@@ -14,6 +14,7 @@
  *
  * This is a mock read-model — no runtime writes.
  */
+import { SAMPLE_LOCATION, type WaLocation } from "./wa-location";
 
 /** A run status snapshot for a Lead's participation in a campaign. */
 export type CampaignRunStatus = "running" | "completed" | "paused" | "failed" | "terminated";
@@ -57,7 +58,8 @@ export type MessageDeliveryStatus =
 export type WaTemplatePreview = {
   header?:
     | { kind: "text"; text: string }
-    | { kind: "image" | "video" | "document"; url: string; fileName?: string };
+    | { kind: "image" | "video" | "document"; url: string; fileName?: string }
+    | { kind: "location"; location: WaLocation };
   body: string;
   footer?: string;
   buttons?: Array<
@@ -93,6 +95,12 @@ export type LeadChatMessage = {
    *  `fields` is the flattened `response_json`, already resolved to the Flow's
    *  own labels so the bubble can render it without the Flow schema. */
   flowReply?: { flowId: string; flowName: string; fields: { label: string; value: string }[] };
+  /** WhatsApp location, sent by us or shared by the customer. Name and address
+   *  can be missing on inbound: a customer may share a bare pin. */
+  location?: Pick<WaLocation, "latitude" | "longitude"> & Partial<WaLocation>;
+  /** Outbound only. We asked for the customer's location; WhatsApp shows a
+   *  "Send location" button under `body`. */
+  locationRequest?: boolean;
   /** WhatsApp only. The (BM, WABA, phone number) the message rode. Rendered
    *  as a "via +91 98100 12345 · ACME Retail · Paytm Commerce" chip so
    *  operators can tell which sender number, which WABA and which BM a
@@ -427,6 +435,7 @@ function maybeTemplateFor(
   }
   if (campaignName.includes("handoff")) {
     return {
+      header: { kind: "location", location: SAMPLE_LOCATION },
       body,
       buttons: [
         { kind: "quick_reply", label: "Track order" },
@@ -455,6 +464,50 @@ function pickFlowAnswers(rng: () => number): { label: string; value: string }[] 
   ];
 }
 
+/** Request → shared pin → store location, as the nearest-store flow sends it.
+ *  Only follows a reply, because both messages we send need an open 24-hour
+ *  window. Picked by run id rather than `rng` so the other seeded
+ *  conversations stay exactly as they were. */
+function locationExchange(c: LeadCampaignEntry, firstName: string, replyMs: number): LeadMessage[] {
+  const hash = [...(c.runId + firstName)].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 7);
+  if (hash % 5 !== 0) return [];
+  const base = (n: number, minutes: number) => ({
+    id: `m_${c.runId}_loc${n}`,
+    channel: "wa" as const,
+    at: new Date(replyMs + minutes * 60_000).toISOString(),
+    campaignId: c.campaignId,
+    campaignName: c.campaignName,
+    runId: c.runId,
+  });
+  const named = hash % 2 === 0;
+  return [
+    {
+      ...base(1, 2),
+      direction: "out",
+      body: `${firstName}, share your location and we'll find the store closest to you.`,
+      locationRequest: true,
+      deliveryStatus: "read",
+    },
+    {
+      ...base(2, 5),
+      direction: "in",
+      body: "Shared a location",
+      location: {
+        latitude: "12.9763",
+        longitude: "77.5929",
+        ...(named ? { name: "Cubbon Park", address: "Kasturba Road, Bengaluru 560001" } : {}),
+      },
+    },
+    {
+      ...base(3, 6),
+      direction: "out",
+      body: "Sent a location",
+      location: SAMPLE_LOCATION,
+      deliveryStatus: "read",
+    },
+  ];
+}
+
 /** Pull a button label off a template so the follow-up inbound tap looks natural.
  *  Copy Code is skipped: tapping it sends nothing back to the business. */
 function firstButtonLabel(t: WaTemplatePreview | undefined): string | undefined {
@@ -480,6 +533,8 @@ function buildMessages(
     if (flowCase && waTemplate) {
       waTemplate = {
         ...waTemplate,
+        // A location header can't be combined with a Flow button.
+        header: waTemplate.header?.kind === "location" ? undefined : waTemplate.header,
         buttons: [{ kind: "flow", label: "Pick a slot", flowId: "1284907361204858" }],
       };
     }
@@ -523,6 +578,7 @@ function buildMessages(
         campaignName: c.campaignName,
         runId: c.runId,
       });
+      out.push(...locationExchange(c, firstName, enteredMs + replyDelayMin * 60_000));
     }
     // ~50% chance of a following SMS the next day (transactional confirm / reminder).
     if (rng() < 0.5) {

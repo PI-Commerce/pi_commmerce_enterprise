@@ -12,6 +12,7 @@ import { couponButton } from "@/lib/wa-outputs";
 import { type SmsTemplate, smsPlaceholders } from "@/lib/sms-templates";
 import { type RcsTemplate, templatePlaceholders } from "@/lib/rcs-templates";
 import { SEED_RCS_CONFIG } from "@/lib/rcs-config";
+import { SAMPLE_LOCATION, type WaLocation } from "@/lib/wa-location";
 import type { Waba } from "@/lib/waba-onboarding";
 
 /** The (fake) send endpoint we advertise. */
@@ -35,6 +36,9 @@ export type CurlTemplate = {
   /** Sample code for WhatsApp templates with a Copy Code button. Set only when
    *  the template has one, because every recipient then needs a `coupon_code`. */
   couponCode?: string;
+  /** Sample place for WhatsApp templates with a location header. Set only then,
+   *  because every recipient needs a `location`. */
+  location?: WaLocation;
   /**
    * The sender this template is already pinned to, if any. SMS templates carry a
    * DLT header and RCS templates carry an agent, so those resolve automatically;
@@ -134,6 +138,7 @@ export function waToCurlTemplate(t: WaTemplate): CurlTemplate {
     variables: extractVariables(t.body).map((n) => ({ token: String(n), sample: sampleFor(n) })),
     // A draft can still be missing its sample code.
     ...(coupon ? { couponCode: coupon.couponExample?.trim() || "YOUR_COUPON_CODE" } : {}),
+    ...(t.format === "LOCATION" ? { location: SAMPLE_LOCATION } : {}),
   };
 }
 
@@ -201,6 +206,7 @@ export function curlSnippet(
   const record: Record<string, unknown> = { to: opts.phone ?? "919876543210" };
   if (t.variables.length) record.variables = variables;
   if (t.couponCode) record.coupon_code = t.couponCode;
+  if (t.location) record.location = t.location;
 
   // Sender is a top-level field (per channel: `from` / `sender_id` / `agent_id`).
   // Fall back to the channel placeholder so the shape is always visible even

@@ -581,6 +581,24 @@ function WebhooksWA() {
     "type": "text"
   }]
 }`;
+  const locationExample = `{
+  "messages": [{
+    "context": {
+      "from": "918031149385",
+      "id": "wamid.HBgMOTE4ODAyNTEyNDQyFQIAERgSRUFFMTBGMzVFM0JCREExNDNCAA=="
+    },
+    "from": "918802512442",
+    "id": "wamid.HBgMOTE4ODAyNTEyNDQyFQIAEhgUM0EyNTM0QjU4MzlEMUVCNzFCQjMB",
+    "timestamp": "1789407391",
+    "location": {
+      "latitude": 12.9716,
+      "longitude": 77.5946,
+      "name": "Cubbon Park",
+      "address": "Kasturba Road, Bengaluru 560001"
+    },
+    "type": "location"
+  }]
+}`;
   const urlClickExample = `{
   "event": "url_click",
   "recipient": {
@@ -634,7 +652,7 @@ function WebhooksWA() {
         <li><Kbd>text</Kbd> - <Kbd>text.body</Kbd></li>
         <li><Kbd>image</Kbd>, <Kbd>video</Kbd>, <Kbd>audio</Kbd>, <Kbd>document</Kbd> - <Kbd>{"{type}.id"}</Kbd>, <Kbd>mime_type</Kbd>, <Kbd>sha256</Kbd>, optional <Kbd>caption</Kbd> / <Kbd>filename</Kbd></li>
         <li><Kbd>sticker</Kbd> - id, mime, sha256, <Kbd>animated</Kbd></li>
-        <li><Kbd>location</Kbd> - <Kbd>latitude</Kbd>, <Kbd>longitude</Kbd>, optional name / address</li>
+        <li><Kbd>location</Kbd> - <Kbd>latitude</Kbd>, <Kbd>longitude</Kbd>, optional <Kbd>name</Kbd> / <Kbd>address</Kbd> / <Kbd>url</Kbd></li>
         <li><Kbd>contacts</Kbd> - array of contact cards</li>
         <li><Kbd>interactive</Kbd> - <Kbd>button_reply</Kbd> / <Kbd>list_reply</Kbd> / <Kbd>nfm_reply</Kbd></li>
         <li><Kbd>button</Kbd> - quick-reply payload from a template</li>
@@ -643,6 +661,15 @@ function WebhooksWA() {
         <li><Kbd>system</Kbd> - user changed number event</li>
         <li><Kbd>unsupported</Kbd> - Meta got something it cannot render, with a message-level <Kbd>errors</Kbd> array</li>
       </ul>
+
+      <H2>Shared locations</H2>
+      <P>
+        Sent when a customer shares a location, including in reply to a location request. The coordinates are numbers here, although you send them as strings. <Kbd>name</Kbd> and <Kbd>address</Kbd> are only there if the customer shared them.
+      </P>
+      <CodeBlock language="json" code={locationExample} />
+      <P>
+        When the location answers a location request, <Kbd>messages[0].context.id</Kbd> is the wamid of that request.
+      </P>
 
       <H2>URL Clicks</H2>
       <P>

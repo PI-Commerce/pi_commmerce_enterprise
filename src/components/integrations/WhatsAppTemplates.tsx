@@ -5,7 +5,7 @@ import {
   Smile, X, Trash2, Pencil, UploadCloud, Phone, Reply, Workflow, ExternalLink, Check,
   Signal, Wifi, BatteryFull, ChevronLeft, ChevronRight, AlertCircle,
   Bold, Italic, Strikethrough, Code, Info, List, ArrowUp, ArrowDown, ChevronDown, Copy, Ticket,
-  MoreHorizontal, CopyPlus, Terminal, Send as SendIcon,
+  MoreHorizontal, MapPin, CopyPlus, Terminal, Send as SendIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +22,7 @@ import { GetCurlDialog } from "@/components/integrations/GetCurlDialog";
 import { waToCurlTemplate } from "@/lib/template-send";
 import { Popover, PopoverTrigger, PopoverContent } from "@/components/ui/popover";
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from "@/components/ui/tooltip";
+import { LocationCard } from "@/components/whatsapp/LocationCard";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import type { ConnectedWaba } from "@/lib/waba-onboarding";
@@ -38,7 +39,8 @@ import {
   MAX_TEMPLATE_BUTTONS, cappedButtonTypes, buttonRuleErrors, buttonFieldErrors, duplicateButtonIndexes,
   bodyEdgeVariable, bodyTooManyVariables, orderButtons, buttonRank, couponCodeError, COPY_CODE_LABEL,
   TEMPLATE_LIMITS,
-  type WaTemplate, type TemplateStatus, type TemplateCategory, type TemplateFormat,
+  isMediaFormat,
+  type WaTemplate, type TemplateStatus, type TemplateCategory, type TemplateFormat, type MediaFormat,
   type TemplateButton, type TemplateButtonType,
 } from "@/lib/waba-templates";
 
@@ -361,7 +363,7 @@ function Field({ label, children }: { label: string; children: React.ReactNode }
 }
 
 function FormatGlyph({ format }: { format: TemplateFormat }) {
-  const Icon = format === "IMAGE" ? ImageIcon : format === "VIDEO" ? Video : format === "DOCUMENT" ? FileText : TypeIcon;
+  const Icon = format === "IMAGE" ? ImageIcon : format === "VIDEO" ? Video : format === "DOCUMENT" ? FileText : format === "LOCATION" ? MapPin : TypeIcon;
   return (
     <span className="grid h-5 w-5 shrink-0 place-items-center rounded bg-accent text-muted-foreground">
       <Icon className="h-3 w-3" />
@@ -399,6 +401,7 @@ const FORMATS: { id: TemplateFormat; label: string; icon: React.ComponentType<{ 
   { id: "IMAGE", label: "IMAGE", icon: ImageIcon },
   { id: "VIDEO", label: "VIDEO", icon: Video },
   { id: "DOCUMENT", label: "DOCUMENT", icon: FileText },
+  { id: "LOCATION", label: "LOCATION", icon: MapPin },
 ];
 
 function todayLabel(): string {
@@ -530,11 +533,24 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
     return false;
   };
   const dupButtons = duplicateButtonIndexes(buttons);
-  const copyCodeAllowed = category === "Marketing";
-  // Types that can't be picked right now: at Meta's cap, or wrong category.
+  // Why a Copy offer code button can't be used right now ("" = it can).
+  const copyCodeBlock = category !== "Marketing"
+    ? "Copy offer code buttons are only allowed on Marketing templates. Change the category or remove this button."
+    : format === "LOCATION"
+      ? "Copy offer code buttons can't be used with a location header. Change the message format or remove this button."
+      : "";
+  // Same for a Flow button.
+  const flowBlock = format === "LOCATION"
+    ? "Flow buttons can't be used with a location header. Change the message format or remove this button."
+    : "";
+  const blockReason = (type: TemplateButtonType) =>
+    type === "Copy Code" ? copyCodeBlock : type === "Link Flow" ? flowBlock : "";
+  // Types that can't be picked right now: at Meta's cap, or not allowed with
+  // this category or format.
   const blockedTypes = (excludeIndex?: number) => {
     const blocked = cappedButtonTypes(buttons, excludeIndex);
-    if (!copyCodeAllowed) blocked.add("Copy Code");
+    if (copyCodeBlock) blocked.add("Copy Code");
+    if (flowBlock) blocked.add("Link Flow");
     return blocked;
   };
   const capped = blockedTypes();
@@ -563,7 +579,7 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
   // Authentication uses a fixed verification body + Copy-code button, so the
   // header/body/footer/variable/button checks below don't apply.
   if (!isAuth) {
-    if (format !== "TEXT" && !mediaName) errors.header = "Upload a media file for the header.";
+    if (isMediaFormat(format) && !mediaName) errors.header = "Upload a media file for the header.";
     else if (format === "TEXT" && headerVars > TEMPLATE_LIMITS.headerVarsMax) errors.header = "Header allows at most one variable.";
     if (!body.trim()) errors.body = "Body is required.";
     else if (bodyEdgeVariable(body)) errors.body = "Variables can't be at the start or end of the template.";
@@ -574,7 +590,7 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
   }
 
   // Button errors = Meta caps (1 phone / 2 URL) + missing required fields + duplicate labels.
-  const buttonErrors = isAuth ? [] : [...buttonRuleErrors(buttons, category), ...buttonFieldErrors(buttons)];
+  const buttonErrors = isAuth ? [] : [...buttonRuleErrors(buttons, category, format), ...buttonFieldErrors(buttons)];
   const hasErrors = Object.keys(errors).length > 0 || buttonErrors.length > 0;
 
   const submit = () => {
@@ -673,7 +689,7 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
           {/* Message format — not applicable to authentication (fixed text body) */}
           {!isAuth && (
           <Card title="Message Format">
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-5">
               {FORMATS.map((f) => {
                 const active = format === f.id;
                 return (
@@ -766,8 +782,8 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
             {/* Header */}
             <div className="rounded-lg border border-border bg-secondary/30 p-3">
               <p className="mb-2 text-[12.5px] font-medium">
-                Header <span className="font-normal text-muted-foreground">(Optional)</span>
-                {format !== "TEXT" && <span className="ml-1 text-destructive">*</span>}
+                Header {format !== "LOCATION" && <span className="font-normal text-muted-foreground">(Optional)</span>}
+                {isMediaFormat(format) && <span className="ml-1 text-destructive">*</span>}
               </p>
               {format === "TEXT" ? (
                 <div>
@@ -782,6 +798,16 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
                       <Plus className="h-3 w-3" /> Add variable
                     </Button>
                     <span className="text-[11px] text-muted-foreground">{header.length}/{TEMPLATE_LIMITS.headerMax} · max 1 variable</span>
+                  </div>
+                </div>
+              ) : format === "LOCATION" ? (
+                <div className="flex items-start gap-2.5 rounded-lg border border-border bg-card px-3 py-3">
+                  <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
+                  <div>
+                    <p className="text-[12.5px] font-medium text-foreground">You add the location when you send</p>
+                    <p className="mt-0.5 text-[11.5px] leading-snug text-muted-foreground">
+                      Every send needs a latitude, longitude, place name and address. Customers tap the map to open it in their maps app. Live locations aren't supported.
+                    </p>
                   </div>
                 </div>
               ) : (
@@ -895,8 +921,8 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
                         <span className="flex-1">{BUTTON_TYPE_LABELS[t]}</span>
                         {t === "URL" && <span className="text-[10.5px] text-muted-foreground">2 max</span>}
                         {t === "Phone Number" && <span className="text-[10.5px] text-muted-foreground">1 max</span>}
-                        {t === "Link Flow" && <span className="text-[10.5px] text-muted-foreground">1 max</span>}
-                        {t === "Copy Code" && <span className="text-[10.5px] text-muted-foreground">{copyCodeAllowed ? "1 max" : "Marketing only"}</span>}
+                        {t === "Link Flow" && <span className="text-[10.5px] text-muted-foreground">{flowBlock ? "Not with location" : "1 max"}</span>}
+                        {t === "Copy Code" && <span className="text-[10.5px] text-muted-foreground">{!copyCodeBlock ? "1 max" : category === "Marketing" ? "Not with location" : "Marketing only"}</span>}
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
@@ -922,7 +948,7 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
                             canDown={canMove(i, 1)}
                             button={buttons[i]}
                             capped={blockedTypes(i)}
-                            copyCodeAllowed={copyCodeAllowed}
+                            blockReason={blockReason(buttons[i].type)}
                             dialCode={dialCode}
                             duplicate={dupButtons.has(i)}
                             showErrors={showErrors}
@@ -948,7 +974,7 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
                             canDown={canMove(i, 1)}
                             button={buttons[i]}
                             capped={blockedTypes(i)}
-                            copyCodeAllowed={copyCodeAllowed}
+                            blockReason={blockReason(buttons[i].type)}
                             dialCode={dialCode}
                             duplicate={dupButtons.has(i)}
                             showErrors={showErrors}
@@ -1031,9 +1057,9 @@ function FormField({ label, required, hint, error, children }: {
 }
 
 function MediaDrop({ format, fileName, onPick, onClear }: {
-  format: Exclude<TemplateFormat, "TEXT"> | TemplateFormat; fileName: string; onPick: () => void; onClear: () => void;
+  format: MediaFormat; fileName: string; onPick: () => void; onClear: () => void;
 }) {
-  const hint = MEDIA_HINTS[format as Exclude<TemplateFormat, "TEXT">];
+  const hint = MEDIA_HINTS[format];
   return (
     <div className="rounded-lg border border-dashed border-border bg-card px-4 py-6 text-center">
       {fileName ? (
@@ -1046,9 +1072,9 @@ function MediaDrop({ format, fileName, onPick, onClear }: {
         <>
           <UploadCloud className="mx-auto h-6 w-6 text-muted-foreground" />
           <p className="mt-2 text-[13px]">
-            Drop {hint?.verb} here or <button onClick={onPick} className="font-medium text-primary hover:underline">Browse</button>
+            Drop {hint.verb} here or <button onClick={onPick} className="font-medium text-primary hover:underline">Browse</button>
           </p>
-          <p className="mt-1 text-[11px] text-muted-foreground">{hint?.accept}</p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{hint.accept}</p>
         </>
       )}
     </div>
@@ -1109,8 +1135,16 @@ function PhonePreview({ displayName, format, mediaName, header, body, footer, bu
           {/* Chat area */}
           <div className="flex-1 overflow-y-auto px-3 py-3" style={{ backgroundImage: "radial-gradient(rgba(0,0,0,0.04) 1px, transparent 1px)", backgroundSize: "14px 14px" }}>
             <div className="mr-auto max-w-[85%] overflow-hidden rounded-lg rounded-tl-none bg-white shadow-sm">
+              {format === "LOCATION" && (
+                <LocationCard
+                  location={{}}
+                  namePlaceholder="Place name"
+                  addressPlaceholder="Address"
+                  className="border-b border-[#e9edef] text-[#111b21]"
+                />
+              )}
               {/* Media header */}
-              {format !== "TEXT" && (
+              {isMediaFormat(format) && (
                 <div className="grid h-32 place-items-center bg-[#cfd8dc] text-[#5b6b73]">
                   {format === "IMAGE" && <ImageIcon className="h-8 w-8" />}
                   {format === "VIDEO" && <Video className="h-8 w-8" />}
@@ -1216,15 +1250,16 @@ function ButtonGlyph({ type }: { type: TemplateButtonType }) {
 
 /** A single full-width button row (Meta layout): reorder controls + a labeled
  *  set of fields that depends on the button type, plus inline field errors. */
-function ButtonEditor({ index, scope, canUp, canDown, button, capped, copyCodeAllowed, dialCode, duplicate, showErrors, flows, onChange, onRemove, onMove }: {
+function ButtonEditor({ index, scope, canUp, canDown, button, capped, blockReason, dialCode, duplicate, showErrors, flows, onChange, onRemove, onMove }: {
   index: number;
   scope: "cta" | "quick";
   canUp: boolean;
   canDown: boolean;
   button: TemplateButton;
   capped: Set<TemplateButtonType>;
-  /** Meta only accepts Copy Code buttons on Marketing templates. */
-  copyCodeAllowed: boolean;
+  /** Why this button isn't allowed with the current category or format ("" = it is).
+   *  Shown before submit, because it's caused by a change elsewhere on the page. */
+  blockReason: string;
   dialCode: string;
   duplicate: boolean;
   showErrors: boolean;
@@ -1241,11 +1276,6 @@ function ButtonEditor({ index, scope, canUp, canDown, button, capped, copyCodeAl
   const phoneErr = showErrors && button.type === "Phone Number" && !button.phone?.trim() ? "Enter a valid phone number." : "";
   const flowErr = showErrors && button.type === "Link Flow" && !button.flowId?.trim() ? "Pick a Flow Form." : "";
   const couponErr = showErrors && isCopyCode && couponCodeError(button.couponExample) ? "Add a sample coupon code." : "";
-  // Shown straight away: it's caused by changing the category elsewhere on the
-  // page, so waiting for submit would hide why the template became invalid.
-  const categoryErr = isCopyCode && !copyCodeAllowed
-    ? "Copy offer code buttons are only allowed on Marketing templates. Change the category or remove this button."
-    : "";
   // The Copy Code label is fixed by WhatsApp, so it's set on the way in and
   // cleared on the way out.
   const changeType = (type: TemplateButtonType) => {
@@ -1417,14 +1447,14 @@ function ButtonEditor({ index, scope, canUp, canDown, button, capped, copyCodeAl
         </p>
       )}
 
-      {(textErr || urlErr || phoneErr || flowErr || couponErr || categoryErr) && (
+      {(textErr || urlErr || phoneErr || flowErr || couponErr || blockReason) && (
         <div className="mt-1.5 space-y-0.5">
           {textErr && <ErrText msg={textErr} />}
           {urlErr && <ErrText msg={urlErr} />}
           {phoneErr && <ErrText msg={phoneErr} />}
           {flowErr && <ErrText msg={flowErr} />}
           {couponErr && <ErrText msg={couponErr} />}
-          {categoryErr && <ErrText msg={categoryErr} />}
+          {blockReason && <ErrText msg={blockReason} />}
         </div>
       )}
     </div>

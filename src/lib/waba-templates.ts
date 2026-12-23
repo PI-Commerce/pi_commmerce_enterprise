@@ -4,13 +4,17 @@
  *
  * Modeled on Meta's WhatsApp Cloud API template schema and the Paytm ConnectPlus
  * "Template Management" screens: a template has a category, language, a message
- * format (text / media header), header + body + footer text, optional buttons,
+ * format (text / media / location header), header + body + footer text, optional buttons,
  * and an approval status. Mock only — nothing is submitted to Meta.
  */
 
 export type TemplateStatus = "Approved" | "Pending" | "Rejected" | "Draft";
 export type TemplateCategory = "Marketing" | "Utility" | "Authentication";
-export type TemplateFormat = "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";
+/** Header formats backed by a file, which need a media URL on every send. */
+export type MediaFormat = "IMAGE" | "VIDEO" | "DOCUMENT";
+/** LOCATION is a header too, but it carries coordinates rather than a file, and
+ *  they are supplied on every send, never when the template is created. */
+export type TemplateFormat = "TEXT" | MediaFormat | "LOCATION";
 export type TemplateButtonType = "URL" | "Phone Number" | "Quick Reply" | "Link Flow" | "Copy Code";
 
 export type TemplateButton = {
@@ -57,6 +61,10 @@ export type WaTemplate = {
   wabaId?: string;
 };
 
+export function isMediaFormat(format?: TemplateFormat): format is MediaFormat {
+  return format === "IMAGE" || format === "VIDEO" || format === "DOCUMENT";
+}
+
 export const TEMPLATE_CATEGORIES: TemplateCategory[] = ["Marketing", "Utility", "Authentication"];
 
 /**
@@ -91,7 +99,9 @@ export const COPY_CODE_LABEL = "Copy code";
  *  - at most 1 Phone Number button
  *  - at most 2 URL buttons
  *  - at most 1 Flow button
- *  - at most 1 Copy Code button, on Marketing templates only
+ *  - at most 1 Copy Code button, on Marketing templates only, and
+ *    not under a location header: Meta's coupon docs only show text headers, so
+ *    we hold that combination back until it's confirmed
  *  - Quick Reply buttons fill the remaining slots (up to the total)
  */
 export const MAX_TEMPLATE_BUTTONS = 10;
@@ -138,7 +148,11 @@ export function cappedButtonTypes(
 }
 
 /** Human-readable rule violations for the current button set (empty = valid). */
-export function buttonRuleErrors(buttons: TemplateButton[], category?: TemplateCategory | ""): string[] {
+export function buttonRuleErrors(
+  buttons: TemplateButton[],
+  category?: TemplateCategory | "",
+  format?: TemplateFormat,
+): string[] {
   const errors: string[] = [];
   if (buttons.length > MAX_TEMPLATE_BUTTONS) errors.push(`Templates allow at most ${MAX_TEMPLATE_BUTTONS} buttons.`);
   if (countType(buttons, "Phone Number") > 1) errors.push("Only one Phone Number button is allowed.");
@@ -147,6 +161,12 @@ export function buttonRuleErrors(buttons: TemplateButton[], category?: TemplateC
   if (countType(buttons, "Copy Code") > 1) errors.push("Only one Copy offer code button is allowed.");
   if (countType(buttons, "Copy Code") > 0 && category && category !== "Marketing") {
     errors.push("Copy offer code buttons are only allowed on Marketing templates.");
+  }
+  if (countType(buttons, "Copy Code") > 0 && format === "LOCATION") {
+    errors.push("Copy offer code buttons can't be used with a location header.");
+  }
+  if (countType(buttons, "Link Flow") > 0 && format === "LOCATION") {
+    errors.push("Flow buttons can't be used with a location header.");
   }
   return errors;
 }
@@ -173,7 +193,7 @@ export function languageLabel(code: string): string {
 }
 
 /** Per-format header upload hint shown in the Content section. */
-export const MEDIA_HINTS: Record<Exclude<TemplateFormat, "TEXT">, { verb: string; accept: string }> = {
+export const MEDIA_HINTS: Record<MediaFormat, { verb: string; accept: string }> = {
   IMAGE: { verb: "image", accept: "JPG, JPEG, PNG. Max 5MB" },
   VIDEO: { verb: "video", accept: "MP4. Max 16MB" },
   DOCUMENT: { verb: "document", accept: "PDF. Max 100MB" },
@@ -185,7 +205,7 @@ export const MEDIA_HINTS: Record<Exclude<TemplateFormat, "TEXT">, { verb: string
  * we support the URL path for now (upload-then-media-ID isn't wired). The runtime
  * validates the file itself; we only shape-check the URL string at design time.
  */
-export const MEDIA_URL_EXTENSIONS: Record<Exclude<TemplateFormat, "TEXT">, string[]> = {
+export const MEDIA_URL_EXTENSIONS: Record<MediaFormat, string[]> = {
   IMAGE: ["jpg", "jpeg", "png"],
   VIDEO: ["mp4"],
   DOCUMENT: ["pdf"],
@@ -199,7 +219,7 @@ export const MEDIA_URL_EXTENSIONS: Record<Exclude<TemplateFormat, "TEXT">, strin
  */
 export function validateMediaUrl(
   url: string,
-  format: Exclude<TemplateFormat, "TEXT">,
+  format: MediaFormat,
 ): string | null {
   const trimmed = url.trim();
   if (!trimmed) return "Add a media URL.";
@@ -574,6 +594,14 @@ const RAW_SEED_TEMPLATES: WaTemplate[] = [
       { type: "Copy Code", text: COPY_CODE_LABEL, couponExample: "ZEROFEE" },
       { type: "Quick Reply", text: "Talk to an expert" },
     ] },
+
+  // Location header. The place itself is supplied at send time.
+  { id: "10248299700301", name: "pickup_ready_location_v1", category: "Utility", language: "en", format: "LOCATION", status: "Approved", createdAt: "21 Dec 2026",
+    body: "Hi {{1}}, your order {{2}} is ready for pickup. Tap the map above for directions to the store.", footer: "ACME Retail",
+    buttons: [{ type: "Quick Reply", text: "I'm on my way" }, { type: "Quick Reply", text: "Pick up later" }] },
+  { id: "10248299700302", name: "store_opening_location_v1", category: "Marketing", language: "en", format: "LOCATION", status: "Approved", createdAt: "21 Dec 2026",
+    body: "Hi {{1}}, our new store opens on {{2}}. Drop by for a welcome gift, and tap the map above for directions.", footer: "Reply STOP to opt out",
+    buttons: [{ type: "URL", text: "See opening offers", url: "https://picomm.in/store", urlType: "Static", clickTracking: true }] },
 
   // Labs · Approved templates (so a merchant scoped to the Labs WABA still
   // has something to pick from — Labs otherwise ships only draft/pending

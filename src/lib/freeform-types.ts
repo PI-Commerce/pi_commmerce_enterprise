@@ -8,6 +8,9 @@
  *  - Message nodes (WhatsApp primitives)  -  Text, Image, Video, Document, List.
  *  Each optionally carries a Buttons block (Meta interactive buttons: either
  *  up to 3 Quick Replies OR one CTA URL button  -  Meta doesn't allow mixing).
+ *  - Location nodes  -  Send location (coordinates only: Meta allows no caption
+ *  or buttons) and Request location (body + WhatsApp's own "send location"
+ *  button).
  *  - Logic nodes  -  API Call and Conditional. Rendered by the campaign
  *  WorkflowNode + configured by the campaign ConfigPanel so the two surfaces
  *  stay 1:1 with the main builder.
@@ -18,6 +21,8 @@
  */
 
 import { flowById, flowFields, getFlowForms } from "./flow-forms-seed";
+import type { NodeOutput } from "./campaign-types";
+import { locationFieldError, type WaLocationKey } from "./wa-location";
 
 export type FreeformStatus = "draft" | "ready";
 
@@ -32,6 +37,8 @@ export type FreeformNodeKind =
   | "video"
   | "document"
   | "list"
+  | "location"
+  | "location_request"
   | "product"
   | "product_list"
   | "delay";
@@ -44,6 +51,8 @@ export const FREEFORM_NODE_LABELS: Record<FreeformNodeKind, string> = {
   video: "Video",
   document: "Document",
   list: "List",
+  location: "Send location",
+  location_request: "Request location",
   product: "Send product",
   product_list: "Send product list",
   delay: "Delay",
@@ -58,6 +67,8 @@ export const FREEFORM_SERIAL_PREFIX: Record<FreeformNodeKind, string> = {
   video: "video",
   document: "document",
   list: "list",
+  location: "location",
+  location_request: "location_request",
   product: "product",
   product_list: "product_list",
   delay: "delay",
@@ -115,6 +126,7 @@ export const META_LIMITS = {
   listRowDescription: 72,
   buttonLabel: 20, // Meta button label limit (both quick reply & CTA)
   maxQuickReplyButtons: 3,
+  locationRequestBody: 1024, // location_request_message body text
   flowCtaLabel: 30, // Meta advises <=30 chars, no emoji, on a Flow CTA
 } as const;
 
@@ -149,6 +161,13 @@ export type FreeformNodeConfig = {
   productRetailerId?: string; // SPM — picks a single catalog item by retailer_id
   productSetId?: string; // MPM — picks a product set (list of items)
 
+  // Send location. Request location reuses `body` above. Values are strings
+  // because a field can hold a fixed value or a {{variable}}.
+  latitude?: string;
+  longitude?: string;
+  locationName?: string;
+  locationAddress?: string;
+
   // Delay (pure control flow, no message out). The runtime pauses the lead's
   // position in the workflow for `delayValue` of `delayUnit` before firing the
   // next downstream node. Not a message, so no WhatsApp send happens.
@@ -169,6 +188,8 @@ export type FreeformNodeRecord = {
     locked?: boolean;
     valid?: boolean;
     error?: string;
+    /** Logic nodes only: the branch handles drawn on the canvas. */
+    outputs?: NodeOutput[];
     config?: FreeformNodeConfig | Record<string, unknown>;
   };
 };
@@ -357,7 +378,127 @@ const EXAMPLE_SERVICE_EDGES: FreeformEdgeRecord[] = [
   },
 ];
 
+/**
+ * Nearest store: ask for the customer's location, look up the closest store
+ * with it, then send that store back as a location. The last step reads the
+ * API node's outputs directly, so nothing needs mapping in the journey.
+ */
+const EXAMPLE_STORE_NODES: FreeformNodeRecord[] = [
+  {
+    id: "start",
+    type: "freeform",
+    position: { x: 0, y: 60 },
+    data: { kind: "start", title: "Start", locked: true, valid: true },
+  },
+  {
+    id: "n_locreq_1",
+    type: "freeform",
+    position: { x: 200, y: 0 },
+    data: {
+      kind: "location_request",
+      title: "Ask for location",
+      serial: "location_request_1",
+      valid: true,
+      config: {
+        body: "Hi {{name}}, share your location and we'll find the store closest to you.",
+      },
+    },
+  },
+  {
+    id: "n_api_1",
+    type: "workflow",
+    position: { x: 540, y: 0 },
+    data: {
+      kind: "apiToolCall",
+      title: "Find nearest store",
+      serial: "api_1",
+      valid: true,
+      outputs: [
+        { id: "success", label: "Success", kind: "outcome" },
+        { id: "timeout", label: "Timeout", kind: "outcome" },
+        { id: "failure", label: "Failure", kind: "outcome" },
+      ],
+      config: {
+        apiTool: "store_locator",
+        apiInputMap: [
+          { v: "lat", def: "location_request_1.latitude", mode: "variable" },
+          { v: "lng", def: "location_request_1.longitude", mode: "variable" },
+        ],
+      },
+    },
+  },
+  {
+    id: "n_loc_1",
+    type: "freeform",
+    position: { x: 880, y: -40 },
+    data: {
+      kind: "location",
+      title: "Send store",
+      serial: "location_1",
+      valid: true,
+      config: {
+        latitude: "{{api_1.store_latitude}}",
+        longitude: "{{api_1.store_longitude}}",
+        locationName: "{{api_1.store_name}}",
+        locationAddress: "{{api_1.store_address}}",
+      },
+    },
+  },
+  {
+    id: "n_text_1",
+    type: "freeform",
+    position: { x: 880, y: 260 },
+    data: {
+      kind: "text",
+      title: "Fallback",
+      serial: "text_1",
+      valid: true,
+      config: {
+        text: "Thanks for your message. Our team will get back to you with store details shortly.",
+      },
+    },
+  },
+  {
+    id: "end",
+    type: "freeform",
+    position: { x: 1220, y: 120 },
+    data: { kind: "end", title: "End", locked: true, valid: true },
+  },
+];
+const EXAMPLE_STORE_EDGES: FreeformEdgeRecord[] = [
+  { id: "e1", source: "start", target: "n_locreq_1" },
+  {
+    id: "e2",
+    source: "n_locreq_1",
+    target: "n_api_1",
+    sourceHandle: "location_shared",
+  },
+  {
+    id: "e3",
+    source: "n_locreq_1",
+    target: "n_text_1",
+    sourceHandle: "text_reply_received",
+  },
+  { id: "e4", source: "n_api_1", target: "n_loc_1", sourceHandle: "success" },
+  { id: "e5", source: "n_api_1", target: "n_text_1", sourceHandle: "timeout" },
+  { id: "e6", source: "n_api_1", target: "n_text_1", sourceHandle: "failure" },
+  { id: "e7", source: "n_loc_1", target: "end" },
+  { id: "e8", source: "n_text_1", target: "end" },
+];
+
 export const SEED_FREEFORM_WORKFLOWS: FreeformWorkflowRow[] = [
+  {
+    id: "ff_nearest_store",
+    name: "Nearest Store Finder",
+    description:
+      "Ask for the customer's location, then send the closest store.",
+    status: "ready",
+    lastModified: "2026-12-21T16:40:00+05:30",
+    createdAt: "2026-12-21T15:10:00+05:30",
+    usedInCampaigns: 0,
+    nodes: EXAMPLE_STORE_NODES,
+    edges: EXAMPLE_STORE_EDGES,
+  },
   {
     id: "ff_service_slot_booking",
     name: "Service Visit Booking",
@@ -605,6 +746,12 @@ export function getBranchOutputs(
       out.push({ id: `btn_${b.id}`, label: b.label || "Open form" });
     }
   }
+  // The customer either taps "send location" or types something instead. Both
+  // must be wired so neither reply strands the lead.
+  if (kind === "location_request") {
+    out.push({ id: "location_shared", label: "Location shared" });
+    out.push({ id: "text_reply_received", label: "Text reply received" });
+  }
   // Catalog message types expose two explicit branches instead of relying on
   // the shell's default source handle. "Cart sent" fires when Meta's `order`
   // webhook arrives; "Text reply received" fires on any inbound text (no
@@ -618,6 +765,23 @@ export function getBranchOutputs(
     out.push({ id: "text_reply_received", label: "Text reply received" });
   }
   return out;
+}
+
+/** A field holding exactly one variable: a `{{name}}` mapped in the journey, or
+ *  an earlier step's output such as `{{api_1.store_latitude}}`. */
+const SINGLE_VARIABLE_RE =
+  /^\{\{\s*(?:[a-zA-Z_]+|[a-zA-Z_]\w*(?:\.\w+)+)\s*\}\}$/;
+
+/** Fixed coordinates are range-checked; a variable is only known at send time. */
+export function coordinateFieldError(
+  key: Extract<WaLocationKey, "latitude" | "longitude">,
+  value: string | undefined,
+): string | null {
+  const v = value?.trim() ?? "";
+  if (SINGLE_VARIABLE_RE.test(v)) return null;
+  if (v.includes("{") || v.includes("}"))
+    return `${key === "latitude" ? "Latitude" : "Longitude"} must be one number or one {{variable}}`;
+  return locationFieldError(key, v);
 }
 
 /** Compute validity + error for a given kind + config. Used by the config panel
@@ -701,6 +865,20 @@ export function validateFreeformNode(
           };
       }
       return { valid: true };
+    case "location": {
+      const error =
+        coordinateFieldError("latitude", c.latitude) ??
+        coordinateFieldError("longitude", c.longitude);
+      return error ? { valid: false, error } : { valid: true };
+    }
+    case "location_request":
+      if (!c.body?.trim()) return { valid: false, error: "Body is required" };
+      if (c.body.length > META_LIMITS.locationRequestBody)
+        return {
+          valid: false,
+          error: `Body exceeds ${META_LIMITS.locationRequestBody} chars`,
+        };
+      return { valid: true };
     case "product":
       if (!c.productRetailerId?.trim())
         return { valid: false, error: "Pick a catalog item" };
@@ -747,6 +925,8 @@ export function validateFreeformNode(
  *  - Text / Media with quick replies > `<serial>.button`  (value = clicked label)
  *  - Text / Media with CTA URL  > `<serial>.opened`  (bool)
  *  - List  > `<serial>.selected` (value = row title)
+ *  - Request location  > `<serial>.latitude`, `.longitude` (always sent) and
+ *    `.name`, `.address` (only when the customer picks a named place)
  *  - Any message node  > `<serial>.replied`  (bool, timeout gates)
  *
  *  - Catalog SPM / MPM  -  Meta does NOT emit a per-tap event. The only signal
@@ -782,6 +962,8 @@ export function deriveFreeformOutcomes(
       kind !== "video" &&
       kind !== "document" &&
       kind !== "list" &&
+      kind !== "location" &&
+      kind !== "location_request" &&
       kind !== "product" &&
       kind !== "product_list"
     )
@@ -800,6 +982,11 @@ export function deriveFreeformOutcomes(
     }
     if (kind === "list") {
       if (config?.rows?.length) push(`${serial}.selected`, source);
+    } else if (kind === "location_request") {
+      push(`${serial}.latitude`, source);
+      push(`${serial}.longitude`, source);
+      push(`${serial}.name`, source);
+      push(`${serial}.address`, source);
     } else if (kind === "product" || kind === "product_list") {
       // Meta webhook `order` fires when the buyer sends a cart back. Items
       // are an array even from an SPM (buyer can bump quantity in-cart).
@@ -918,6 +1105,15 @@ export function getFreeformPlaceholders(
           );
         }
         break;
+      case "location":
+        // Step outputs like {{api_1.store_latitude}} contain a dot, so the
+        // scan skips them: they resolve inside the flow, not in the journey.
+        scanText(cfg?.latitude, { ...loc, part: "latitude" }, sink);
+        scanText(cfg?.longitude, { ...loc, part: "longitude" }, sink);
+        scanText(cfg?.locationName, { ...loc, part: "place name" }, sink);
+        scanText(cfg?.locationAddress, { ...loc, part: "address" }, sink);
+        break;
+      case "location_request":
       case "product":
         scanText(cfg?.body, { ...loc, part: "body" }, sink);
         break;

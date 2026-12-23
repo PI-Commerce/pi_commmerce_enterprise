@@ -63,6 +63,18 @@ export const CSV_LIBRARY: CsvAsset[] = [
     source: "uploaded",
   }),
   makeCsvAsset({
+    id: "csv_store_pickup_ready",
+    name: "store_pickup_ready.csv",
+    uploadedTs: NOW - 2 * DAY,
+    columns: [
+      "customer_id", "phone", "first_name", "order_id",
+      "latitude", "longitude", "location_name", "location_address",
+    ],
+    rowCount: 3260,
+    sizeKb: 402,
+    source: "uploaded",
+  }),
+  makeCsvAsset({
     id: "csv_winback_lapsed_premium",
     name: "winback_lapsed_premium.csv",
     uploadedTs: NOW - 3 * DAY,

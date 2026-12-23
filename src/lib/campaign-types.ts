@@ -2,6 +2,7 @@
  * Campaign DSL — frontend representation of execution primitives.
  * Designed to translate cleanly into a future Temporal-style runtime.
  */
+import type { WaLocationKey } from "./wa-location";
 
 export type NodeGroup = "system" | "data" | "logic" | "action" | "ai" | "ads";
 
@@ -232,6 +233,12 @@ export type PresetConfig = {
    * whenever the template has a Copy Code button.
    */
   waCouponCode?: PresetVarMap;
+  // ---- WhatsApp location (template LOCATION header) ----
+  /**
+   * The place shown in the template's location header, one mapping per field.
+   * Each `def` is a fixed value or an upstream key. All four are required.
+   */
+  waLocation?: Partial<Record<WaLocationKey, PresetVarMap>>;
   // ---- WhatsApp Freeform Workflow core ----
   /** Selected Freeform Workflow id (only "ready"-state workflows are pickable). */
   ffWorkflowId?: string;

@@ -52,6 +52,7 @@ export function GetCurlDialog({
     "phone number",
     ...(template.variables.length ? ["variable values"] : []),
     ...(template.couponCode ? ["coupon code"] : []),
+    ...(template.location ? ["location"] : []),
   ];
   const replaceList = toReplace.length > 1
     ? `${toReplace.slice(0, -1).join(", ")} and ${toReplace[toReplace.length - 1]}`
@@ -164,6 +165,13 @@ export function GetCurlDialog({
                 {" "}Every record needs a{" "}
                 <code className="rounded bg-secondary px-1 py-0.5 font-mono text-[11px] text-foreground">coupon_code</code>{" "}
                 of up to {TEMPLATE_LIMITS.couponCodeMax} characters. Use the same one for everyone or a different one each.
+              </>
+            )}
+            {template.location && (
+              <>
+                {" "}Every record needs a{" "}
+                <code className="rounded bg-secondary px-1 py-0.5 font-mono text-[11px] text-foreground">location</code>{" "}
+                with all four fields. Use the same place for everyone or a different one each.
               </>
             )}
           </p>

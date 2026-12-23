@@ -18,10 +18,11 @@
  */
 
 import { useMemo, useState } from "react";
+import { LocationCard } from "@/components/whatsapp/LocationCard";
 import { cn } from "@/lib/utils";
 import {
   Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, CircleDashed, CircleDot, Copy,
-  ExternalLink, FileText, MessageCircle, MessageSquare, MessageSquareText,
+  ExternalLink, FileText, MapPin, MessageCircle, MessageSquare, MessageSquareText,
   Phone, PhoneCall, PhoneMissed, Reply, Sparkles, Video, Workflow,
 } from "lucide-react";
 import {
@@ -272,7 +273,23 @@ function ChatBubble({
   return (
     <div className={cn("flex flex-col gap-1", isOut ? "items-end" : "items-start")}>
       <div className={cn("max-w-[75%] rounded-2xl px-3 py-2 text-[13px] shadow-sm", tint)}>
-        <p className="whitespace-pre-wrap leading-snug text-foreground">{msg.body}</p>
+        {msg.location ? (
+          <>
+            {!isOut && (
+              <div className="mb-1 inline-flex items-center gap-1 rounded-full border border-border bg-background/70 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                <MapPin className="h-2.5 w-2.5" /> Shared location
+              </div>
+            )}
+            <LocationCard location={msg.location} showMapsLink className="w-56 max-w-full rounded-lg bg-background/70 text-foreground" />
+          </>
+        ) : (
+          <p className="whitespace-pre-wrap leading-snug text-foreground">{msg.body}</p>
+        )}
+        {msg.locationRequest && (
+          <div className="mt-2 flex items-center justify-center gap-1.5 border-t border-border/70 pt-2 text-[12.5px] font-medium text-ai">
+            <MapPin className="h-3.5 w-3.5" /> Send location
+          </div>
+        )}
         {msg.linkLabel && (
           <span className="mt-1.5 inline-flex items-center gap-1 rounded-full border border-ai/30 bg-ai/10 px-1.5 py-0.5 text-[10.5px] text-ai">
             {msg.linkLabel}
@@ -386,6 +403,9 @@ function TemplateHeader({
         <img src={header.url} alt="" className="h-full w-full object-cover" />
       </div>
     );
+  }
+  if (header.kind === "location") {
+    return <LocationCard location={header.location} showMapsLink className="border-b border-border/70 text-foreground" />;
   }
   if (header.kind === "video") {
     return (

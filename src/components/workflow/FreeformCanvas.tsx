@@ -94,6 +94,8 @@ const FREEFORM_DEFAULTS: Record<
   video: { config: {} },
   document: { config: {} },
   list: { config: { rows: [] } },
+  location: { config: {} },
+  location_request: { config: {} },
   product: { config: {} },
   product_list: { config: {} },
   delay: { config: { delayValue: 1, delayUnit: "hours" } },
@@ -277,8 +279,12 @@ export function FreeformCanvas({
             ),
         );
         if (unwired) {
-          // Named branches (catalog, Flow Form) read as branches, not buttons.
-          const NAMED_BRANCHES = new Set(["cart_sent", "text_reply_received"]);
+          // Named branches (catalog, location) read as branches, not buttons.
+          const NAMED_BRANCHES = new Set([
+            "cart_sent",
+            "location_shared",
+            "text_reply_received",
+          ]);
           const error = NAMED_BRANCHES.has(unwired.id)
             ? `'${unwired.label}' branch isn't connected`
             : unwired.id.startsWith("row_")
@@ -302,7 +308,8 @@ export function FreeformCanvas({
 
   // Freeform-shaped node outputs (buttons, rows, replied) + campaign-shaped
   // outcomes (API tool response fields). Passed to the Conditional editor as
-  // the ONLY variables the workflow can branch on.
+  // the ONLY variables the workflow can branch on, and to Send location so it
+  // can use an earlier step's output.
   const extraVariables = useMemo(() => {
     const freeform = deriveFreeformOutcomes(
       nodes
@@ -323,6 +330,13 @@ export function FreeformCanvas({
     const campaign = deriveNodeOutcomeVariables(workflowNodes);
     return [...freeform, ...campaign];
   }, [nodes]);
+
+  // A node can't reference its own outputs. Vars are namespaced by serial.
+  const selectedVariables = useMemo(() => {
+    if (!selected) return [];
+    const serial = (selected.data as { serial?: string }).serial ?? selected.id;
+    return extraVariables.filter((v) => !v.key.startsWith(`${serial}.`));
+  }, [extraVariables, selected]);
 
   const onConnect = useCallback(
     (c: Connection) => {
@@ -573,13 +587,7 @@ export function FreeformCanvas({
           onChange={(patch) => updateNodeData(selected.id, patch)}
           onDelete={() => deleteNode(selected.id)}
           onDuplicate={() => duplicateNode(selected.id)}
-          extraVariables={extraVariables.filter((v) => {
-            // Vars are namespaced by serial  -  exclude the selected node's own
-            // outputs so it can't reference itself.
-            const s =
-              (selected.data as { serial?: string }).serial ?? selected.id;
-            return !v.key.startsWith(`${s}.`);
-          })}
+          extraVariables={selectedVariables}
           // Freeform has no Audience node, so the campaign builder's default
           // `contact.*` fallback samples don't apply here.
           suppressSampleVariables
@@ -588,6 +596,7 @@ export function FreeformCanvas({
         !previewOnly && (
           <FreeformConfigPanel
             key={selected?.id}
+            stepVariables={selectedVariables}
             node={
               selected
                 ? { id: selected.id, data: selected.data as FreeformNodeData }

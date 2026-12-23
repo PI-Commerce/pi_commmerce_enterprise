@@ -296,6 +296,36 @@ export const TOOLS: ToolDef[] = [
     },
   },
   {
+    handle: "store_locator",
+    description: "Find the store nearest to a customer's shared location",
+    type: "http",
+    method: "GET",
+    url: "https://api.stores.pi/v1/nearest",
+    auth: "apiKey",
+    health: "ok",
+    status: "live",
+    createdAt: "21 Dec 2026",
+    updatedAt: "21 Dec 2026",
+    inputs: [
+      { key: "lat", dataType: "Number", in: "query", source: "agent", description: "Customer latitude" },
+      { key: "lng", dataType: "Number", in: "query", source: "agent", description: "Customer longitude" },
+    ],
+    outputs: [
+      { path: "$.store.lat", varName: "store_latitude", dataType: "Number", description: "Store latitude" },
+      { path: "$.store.lng", varName: "store_longitude", dataType: "Number", description: "Store longitude" },
+      { path: "$.store.name", varName: "store_name", dataType: "String", description: "Store name" },
+      { path: "$.store.address", varName: "store_address", dataType: "String", description: "Store address" },
+    ],
+    mockResponse: {
+      status: 200,
+      at: "21 Dec 2026, 11:05",
+      durationMs: 212,
+      body: {
+        store: { lat: 12.9758, lng: 77.6045, name: "ACME Store, MG Road", address: "12 MG Road, Bengaluru 560001" },
+      },
+    },
+  },
+  {
     handle: "refund_initiate",
     description: "Initiate a refund against a paid order",
     type: "http",

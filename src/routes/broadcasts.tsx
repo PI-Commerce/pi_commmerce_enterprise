@@ -34,10 +34,15 @@ import { SEED_BROADCASTS } from "@/lib/broadcasts-seed";
 import type {
   BroadcastChannel as Channel,
   BroadcastCoupon,
+  BroadcastLocation,
   BroadcastRow,
   BroadcastStatus,
 } from "@/lib/broadcasts-seed";
-import { Phone as PhoneIcon, Building2, Radio, Ticket, Workflow } from "lucide-react";
+import { Phone as PhoneIcon, Building2, MapPin, Radio, Ticket, Workflow } from "lucide-react";
+import {
+  EMPTY_LOCATION, LOCATION_COLUMNS, LOCATION_FIELDS, isCompleteLocation, locationFieldError, trimLocation,
+  type WaLocation,
+} from "@/lib/wa-location";
 import { resolveWaTemplate, flowButton, couponButton } from "@/lib/wa-outputs";
 import { flowById, getFlowForms, prefillableFields } from "@/lib/flow-forms-seed";
 
@@ -172,6 +177,7 @@ function BroadcastsPage() {
         ? { wabaId: payload.wabaId, phoneNumberId: payload.phoneNumberId }
         : {}),
       ...(payload.coupon ? { coupon: payload.coupon } : {}),
+      ...(payload.location ? { location: payload.location } : {}),
     };
     setRows((prev) => [row, ...prev]);
     setCreateOpen(false);
@@ -272,6 +278,12 @@ function BroadcastsPage() {
                         <div className="mt-0.5 flex items-center gap-1 text-[10.5px]">
                           <Ticket className="h-3 w-3 shrink-0" />
                           {r.coupon.mode === "shared" ? r.coupon.code : `per recipient · ${r.coupon.column}`}
+                        </div>
+                      )}
+                      {r.location && (
+                        <div className="mt-0.5 flex items-center gap-1 text-[10.5px]">
+                          <MapPin className="h-3 w-3 shrink-0" />
+                          {r.location.mode === "shared" ? r.location.location.name : "per recipient · location columns"}
                         </div>
                       )}
                     </td>
@@ -429,6 +441,8 @@ type CreateBroadcastPayload = {
   phoneNumberId?: string;
   /** Only when the template has a Copy Code button. */
   coupon?: BroadcastCoupon;
+  /** Only when the template has a location header. */
+  location?: BroadcastLocation;
 };
 
 type SendMode = "now" | "schedule";
@@ -523,6 +537,8 @@ function CreateBroadcastDialog({
   const [csvId, setCsvId] = useState("");
   const [couponMode, setCouponMode] = useState<BroadcastCoupon["mode"]>("shared");
   const [couponCode, setCouponCode] = useState("");
+  const [locationMode, setLocationMode] = useState<BroadcastLocation["mode"]>("shared");
+  const [location, setLocation] = useState<WaLocation>(EMPTY_LOCATION);
   const [localCsvs, setLocalCsvs] = useState<CsvAsset[]>([]);
   const [mode, setMode] = useState<SendMode>("now");
   const [scheduledAt, setScheduledAt] = useState<string>(defaultScheduledAt());
@@ -550,6 +566,8 @@ function CreateBroadcastDialog({
     setCsvId("");
     setCouponMode("shared");
     setCouponCode("");
+    setLocationMode("shared");
+    setLocation(EMPTY_LOCATION);
     setLocalCsvs([]);
     setMode("now");
     setScheduledAt(defaultScheduledAt());
@@ -609,11 +627,18 @@ function CreateBroadcastDialog({
   // Meta requires a code on every send of a Copy Code template.
   const hasCoupon = channel === "whatsapp" && !!couponButton(resolveWaTemplate(assetId));
   const couponValid = !hasCoupon || couponMode === "column" || !couponCodeError(couponCode);
-  const canSend = !!channel && !!asset && !!csv && name.trim().length > 0 && scheduleValid && senderValid && couponValid;
+  // A location header has no saved place, so every send has to bring one.
+  const hasLocation = channel === "whatsapp" && resolveWaTemplate(assetId)?.format === "LOCATION";
+  const locationValid = !hasLocation
+    || (locationMode === "shared" ? isCompleteLocation(location) : missingLocationColumns(csv).length === 0);
+  const canSend = !!channel && !!asset && !!csv && name.trim().length > 0 && scheduleValid && senderValid && couponValid && locationValid;
 
-  // A code belongs to one offer: never carry it to another template.
+  // A code or a place belongs to one message: never carry it to another template.
   const pickTemplate = (id: string) => {
-    if (id !== assetId) setCouponCode("");
+    if (id !== assetId) {
+      setCouponCode("");
+      setLocation(EMPTY_LOCATION);
+    }
     setAssetId(id);
   };
 
@@ -632,6 +657,11 @@ function CreateBroadcastDialog({
         ? { coupon: couponMode === "shared"
             ? { mode: "shared" as const, code: couponCode.trim() }
             : { mode: "column" as const, column: COUPON_COLUMN } }
+        : {}),
+      ...(hasLocation
+        ? { location: locationMode === "shared"
+            ? { mode: "shared" as const, location: trimLocation(location) }
+            : { mode: "column" as const } }
         : {}),
       ...(mode === "schedule" ? { scheduledFor: formatScheduledFor(scheduledAt) } : {}),
     });
@@ -823,6 +853,16 @@ function CreateBroadcastDialog({
                   onCodeChange={setCouponCode}
                 />
               )}
+              {hasLocation && (
+                <LocationField
+                  key={assetId}
+                  mode={locationMode}
+                  location={location}
+                  csv={csv}
+                  onModeChange={setLocationMode}
+                  onLocationChange={setLocation}
+                />
+              )}
 
               {/* Sender identity — derived from the channel + template.
                   WA now uses the explicit BM/WABA/Phone dropdowns above; SMS/RCS
@@ -970,6 +1010,103 @@ function FlowFormNotice({ channel, assetId }: { channel: Channel; assetId: strin
   );
 }
 
+/** Two-way switch between one value for everyone and one per CSV row. */
+function SourceToggle<M extends string>({ mode, options, onModeChange }: {
+  mode: M;
+  options: { value: M; label: string }[];
+  onModeChange: (m: M) => void;
+}) {
+  return (
+      <div className="grid grid-cols-2 gap-1 rounded-md border border-input bg-muted/40 p-1">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={mode === o.value}
+            onClick={() => onModeChange(o.value)}
+            className={cn(
+              "rounded px-2 py-1.5 text-[11.5px] font-medium transition-colors",
+              mode === o.value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+  );
+}
+
+/** Location columns a CSV lacks. Uploaded files arrive without parsed columns,
+ *  so only library CSVs can be checked. */
+function missingLocationColumns(csv?: CsvAsset): string[] {
+  if (!csv || csv.columns.length === 0) return [];
+  return LOCATION_COLUMNS.filter((c) => !csv.columns.includes(c));
+}
+
+/**
+ * Shown when the selected WhatsApp template has a location header: one place
+ * for everyone, or each recipient's own from the audience CSV.
+ */
+function LocationField({ mode, location, csv, onModeChange, onLocationChange }: {
+  mode: BroadcastLocation["mode"];
+  location: WaLocation;
+  csv?: CsvAsset;
+  onModeChange: (m: BroadcastLocation["mode"]) => void;
+  onLocationChange: (l: WaLocation) => void;
+}) {
+  const [touched, setTouched] = useState<Partial<Record<keyof WaLocation, boolean>>>({});
+  const missing = missingLocationColumns(csv);
+  const options: { value: BroadcastLocation["mode"]; label: string }[] = [
+    { value: "shared", label: "Same location for everyone" },
+    { value: "column", label: "Different per recipient" },
+  ];
+  return (
+    <div className="space-y-1.5">
+      <p className="text-xs font-medium">
+        Location <span className="text-destructive">*</span>
+      </p>
+      <SourceToggle mode={mode} options={options} onModeChange={onModeChange} />
+      {mode === "shared" ? (
+        <div className="grid grid-cols-2 gap-2 pt-1">
+          {LOCATION_FIELDS.map((f) => {
+            const error = touched[f.key] ? locationFieldError(f.key, location[f.key]) : null;
+            const id = `broadcast-location-${f.key}`;
+            return (
+              <div key={f.key} className={cn("space-y-1", (f.key === "name" || f.key === "address") && "col-span-2")}>
+                <Label htmlFor={id} className="text-[11px] text-muted-foreground">{f.label}</Label>
+                <Input
+                  id={id}
+                  value={location[f.key]}
+                  placeholder={f.placeholder}
+                  aria-invalid={!!error}
+                  onChange={(e) => onLocationChange({ ...location, [f.key]: e.target.value })}
+                  onBlur={() => setTouched((t) => ({ ...t, [f.key]: true }))}
+                  className="h-9 text-sm"
+                />
+                {error && <p className="text-[11px] text-destructive">{error}</p>}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <>
+          <p className="text-[11px] text-muted-foreground">
+            Your audience CSV needs these columns, filled in on every row:{" "}
+            {LOCATION_COLUMNS.map((c, i) => (
+              <span key={c}>{i > 0 && ", "}<span className="font-mono text-foreground">{c}</span></span>
+            ))}.
+          </p>
+          {missing.length > 0 && (
+            <p className="text-[11px] text-destructive">
+              {csv?.name} is missing {missing.join(", ")}. Pick another CSV or use the same location for everyone.
+            </p>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 /**
  * Shown when the selected WhatsApp template has a Copy Code button: one code
  * for everyone, or each recipient's own from the audience CSV.
@@ -992,22 +1129,7 @@ function CouponCodeField({ mode, code, csv, onModeChange, onCodeChange }: {
       <Label htmlFor="broadcast-coupon" className="text-xs">
         Coupon code <span className="text-destructive">*</span>
       </Label>
-      <div className="grid grid-cols-2 gap-1 rounded-md border border-input bg-muted/40 p-1">
-        {options.map((o) => (
-          <button
-            key={o.value}
-            type="button"
-            aria-pressed={mode === o.value}
-            onClick={() => onModeChange(o.value)}
-            className={cn(
-              "rounded px-2 py-1.5 text-[11.5px] font-medium transition-colors",
-              mode === o.value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {o.label}
-          </button>
-        ))}
-      </div>
+      <SourceToggle mode={mode} options={options} onModeChange={onModeChange} />
       {mode === "shared" ? (
         <>
           <Input

@@ -15,7 +15,16 @@ import {
   Plus,
   UploadCloud,
   ExternalLink,
+  Variable,
 } from "lucide-react";
+import { LocationCard } from "@/components/whatsapp/LocationCard";
+import { LOCATION_FIELDS, type WaLocationKey } from "@/lib/wa-location";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -40,6 +49,7 @@ import type {
 import {
   FREEFORM_NODE_LABELS,
   META_LIMITS,
+  coordinateFieldError,
   validateFreeformNode,
 } from "@/lib/freeform-types";
 import type { FreeformNodeData } from "./FreeformNodes";
@@ -73,18 +83,23 @@ import {
 
 const DESCRIPTION_MAX = 12;
 
+type StepVariable = { key: string; source: string };
+
 export function FreeformConfigPanel({
   node,
   onClose,
   onChange,
   onDelete,
   onDuplicate,
+  stepVariables = [],
 }: {
   node: { id: string; data: FreeformNodeData } | null;
   onClose: () => void;
   onChange: (patch: Partial<FreeformNodeData>) => void;
   onDelete: () => void;
   onDuplicate: () => void;
+  /** Outputs of the other steps in this flow, for fields that can use them. */
+  stepVariables?: StepVariable[];
 }) {
   if (!node) return null;
   const { data } = node;
@@ -148,6 +163,7 @@ export function FreeformConfigPanel({
           <KindFields
             kind={data.kind}
             config={data.config ?? {}}
+            stepVariables={stepVariables}
             onConfigChange={(patch) => {
               const nextCfg = { ...(data.config ?? {}), ...patch };
               const { valid: v, error } = validateFreeformNode(
@@ -289,10 +305,12 @@ function DescriptionField({
 function KindFields({
   kind,
   config,
+  stepVariables,
   onConfigChange,
 }: {
   kind: FreeformNodeKind;
   config: FreeformNodeConfig;
+  stepVariables: StepVariable[];
   onConfigChange: (patch: Partial<FreeformNodeConfig>) => void;
 }) {
   switch (kind) {
@@ -310,6 +328,21 @@ function KindFields({
       );
     case "list":
       return <ListFields config={config} onConfigChange={onConfigChange} />;
+    case "location":
+      return (
+        <LocationFields
+          config={config}
+          stepVariables={stepVariables}
+          onConfigChange={onConfigChange}
+        />
+      );
+    case "location_request":
+      return (
+        <LocationRequestFields
+          config={config}
+          onConfigChange={onConfigChange}
+        />
+      );
     case "product":
       return <ProductFields config={config} onConfigChange={onConfigChange} />;
     case "product_list":
@@ -321,6 +354,138 @@ function KindFields({
     default:
       return null;
   }
+}
+
+/** Node config field behind each part of a location. */
+const LOCATION_CONFIG_KEY = {
+  latitude: "latitude",
+  longitude: "longitude",
+  name: "locationName",
+  address: "locationAddress",
+} as const satisfies Record<WaLocationKey, keyof FreeformNodeConfig>;
+
+/** Send location. Meta's message holds only the place itself, so there is no
+ *  caption or buttons block here. Any field can use an earlier step's output. */
+function LocationFields({
+  config,
+  stepVariables,
+  onConfigChange,
+}: {
+  config: FreeformNodeConfig;
+  stepVariables: StepVariable[];
+  onConfigChange: (p: Partial<FreeformNodeConfig>) => void;
+}) {
+  return (
+    <Section title="Location">
+      {LOCATION_FIELDS.map((f) => {
+        const cfgKey = LOCATION_CONFIG_KEY[f.key];
+        const value = config[cfgKey] ?? "";
+        const isCoordinate = f.key === "latitude" || f.key === "longitude";
+        const error =
+          (f.key === "latitude" || f.key === "longitude") && value.trim()
+            ? coordinateFieldError(f.key, value)
+            : null;
+        return (
+          <Field key={f.key} label={f.label} required={isCoordinate}>
+            <div className="flex items-center gap-1">
+              <Input
+                value={value}
+                aria-label={f.label}
+                aria-invalid={!!error}
+                onChange={(e) => onConfigChange({ [cfgKey]: e.target.value })}
+                placeholder={f.placeholder}
+                className="h-9 text-sm"
+              />
+              {stepVariables.length > 0 && (
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <Button
+                      variant="outline"
+                      size="icon"
+                      className="h-9 w-9 shrink-0"
+                      aria-label={`Use a step output for ${f.label.toLowerCase()}`}
+                      title="Use an earlier step's output"
+                    >
+                      <Variable className="h-3.5 w-3.5" />
+                    </Button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent
+                    align="end"
+                    className="max-h-64 overflow-y-auto"
+                  >
+                    {stepVariables.map((v) => (
+                      <DropdownMenuItem
+                        key={v.key}
+                        className="font-mono text-[12px]"
+                        // A coordinate is a single value, so replace it. Text
+                        // can mix words and variables, so append.
+                        onSelect={() =>
+                          onConfigChange({
+                            [cfgKey]: isCoordinate
+                              ? `{{${v.key}}}`
+                              : `${value}{{${v.key}}}`,
+                          })
+                        }
+                      >
+                        {v.key}
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              )}
+            </div>
+            {error && <p className="text-[11px] text-destructive">{error}</p>}
+          </Field>
+        );
+      })}
+      <p className="text-[11px] text-muted-foreground">
+        Type a value, or a name like{" "}
+        <span className="font-mono">{"{{store_lat}}"}</span> to map it in the
+        journey. WhatsApp doesn't allow a caption or buttons on a location.
+      </p>
+      <LocationCard
+        location={{
+          latitude: config.latitude,
+          longitude: config.longitude,
+          name: config.locationName,
+          address: config.locationAddress,
+        }}
+        namePlaceholder="Place name (optional)"
+        addressPlaceholder="Address (optional)"
+        showMapsLink
+        className="rounded-lg border border-border"
+      />
+    </Section>
+  );
+}
+
+/** Request location. WhatsApp supplies the button and its label. */
+function LocationRequestFields({
+  config,
+  onConfigChange,
+}: {
+  config: FreeformNodeConfig;
+  onConfigChange: (p: Partial<FreeformNodeConfig>) => void;
+}) {
+  return (
+    <Section title="Message">
+      <CharField
+        label="Body"
+        required
+        value={config.body ?? ""}
+        onChange={(v) => onConfigChange({ body: v })}
+        placeholder="Tell the customer why you need their location…"
+        max={META_LIMITS.locationRequestBody}
+        multiline
+        rows={5}
+      />
+      <p className="text-[11px] text-muted-foreground">
+        WhatsApp adds a "Send location" button and sets its label. Later steps
+        can use the latitude and longitude the customer shares. The place name
+        and address are only filled if the customer picks a named place.
+      </p>
+    </Section>
+  );
 }
 
 /** Delay. Pure wait  -  no WhatsApp send happens. Takes a positive integer
