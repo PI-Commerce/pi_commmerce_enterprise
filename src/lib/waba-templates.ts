@@ -11,7 +11,7 @@
 export type TemplateStatus = "Approved" | "Pending" | "Rejected" | "Draft";
 export type TemplateCategory = "Marketing" | "Utility" | "Authentication";
 export type TemplateFormat = "TEXT" | "IMAGE" | "VIDEO" | "DOCUMENT";
-export type TemplateButtonType = "URL" | "Phone Number" | "Quick Reply" | "Link Flow";
+export type TemplateButtonType = "URL" | "Phone Number" | "Quick Reply" | "Link Flow" | "Copy Code";
 
 export type TemplateButton = {
   type: TemplateButtonType;
@@ -31,6 +31,9 @@ export type TemplateButton = {
   flowAction?: "navigate";
   /** `flow_action_payload.screen`. Defaults to the Flow's own entry screen. */
   flowActionScreen?: string;
+  /** Copy Code buttons: sample coupon code submitted to Meta for review. The
+   *  real code is supplied at send time. `text` is always COPY_CODE_LABEL. */
+  couponExample?: string;
 };
 
 export type WaTemplate = {
@@ -59,13 +62,15 @@ export const TEMPLATE_CATEGORIES: TemplateCategory[] = ["Marketing", "Utility", 
 /**
  * Button types offered in the create form, in the order Meta uses in its
  * "Add button" menu: Custom (quick reply), Visit website (URL), Call phone
- * number, and Flow — which opens a Flow Form inside WhatsApp.
+ * number, Flow — which opens a Flow Form inside WhatsApp — and Copy offer code,
+ * which copies a coupon code to the customer's clipboard.
  */
 export const TEMPLATE_BUTTON_TYPES: TemplateButtonType[] = [
   "Quick Reply",
   "URL",
   "Phone Number",
   "Link Flow",
+  "Copy Code",
 ];
 
 /** Friendly labels (the WhatsApp button names Meta shows) for each type. */
@@ -74,7 +79,11 @@ export const BUTTON_TYPE_LABELS: Record<TemplateButtonType, string> = {
   "URL": "Visit website",
   "Phone Number": "Call phone number",
   "Link Flow": "Flow",
+  "Copy Code": "Copy offer code",
 };
+
+/** WhatsApp sets this label itself; Meta doesn't allow customising it. */
+export const COPY_CODE_LABEL = "Copy code";
 
 /**
  * Meta's button rules for message templates (the ones we enforce):
@@ -82,6 +91,7 @@ export const BUTTON_TYPE_LABELS: Record<TemplateButtonType, string> = {
  *  - at most 1 Phone Number button
  *  - at most 2 URL buttons
  *  - at most 1 Flow button
+ *  - at most 1 Copy Code button, on Marketing templates only
  *  - Quick Reply buttons fill the remaining slots (up to the total)
  */
 export const MAX_TEMPLATE_BUTTONS = 10;
@@ -90,7 +100,25 @@ export const BUTTON_TYPE_LIMITS: Record<TemplateButtonType, number> = {
   "Phone Number": 1,
   "Quick Reply": 10,
   "Link Flow": 1,
+  "Copy Code": 1,
 };
+
+/**
+ * Sort position of a button type. Meta rejects templates that interleave quick
+ * replies with other buttons, so quick replies always go last. Copy Code always
+ * takes index 0 (our own rule), which also keeps the button index used in the
+ * send payload constant.
+ */
+export function buttonRank(type: TemplateButtonType): 0 | 1 | 2 {
+  if (type === "Copy Code") return 0;
+  return type === "Quick Reply" ? 2 : 1;
+}
+
+/** Buttons in the order they are saved, sent and rendered. The sort is stable,
+ *  so the author's order within each group is kept. */
+export function orderButtons(buttons: TemplateButton[]): TemplateButton[] {
+  return [...buttons].sort((a, b) => buttonRank(a.type) - buttonRank(b.type));
+}
 
 const countType = (buttons: TemplateButton[], type: TemplateButtonType) =>
   buttons.filter((b) => b.type === type).length;
@@ -110,12 +138,16 @@ export function cappedButtonTypes(
 }
 
 /** Human-readable rule violations for the current button set (empty = valid). */
-export function buttonRuleErrors(buttons: TemplateButton[]): string[] {
+export function buttonRuleErrors(buttons: TemplateButton[], category?: TemplateCategory | ""): string[] {
   const errors: string[] = [];
   if (buttons.length > MAX_TEMPLATE_BUTTONS) errors.push(`Templates allow at most ${MAX_TEMPLATE_BUTTONS} buttons.`);
   if (countType(buttons, "Phone Number") > 1) errors.push("Only one Phone Number button is allowed.");
   if (countType(buttons, "URL") > 2) errors.push("At most two URL buttons are allowed.");
   if (countType(buttons, "Link Flow") > 1) errors.push("Only one Flow button is allowed.");
+  if (countType(buttons, "Copy Code") > 1) errors.push("Only one Copy offer code button is allowed.");
+  if (countType(buttons, "Copy Code") > 0 && category && category !== "Marketing") {
+    errors.push("Copy offer code buttons are only allowed on Marketing templates.");
+  }
   return errors;
 }
 
@@ -205,6 +237,7 @@ const FINTECH_TEMPLATE_NAMES = new Set<string>([
   // BFSI · Insurance Renewal
   "renewal_link_v1", "renewal_benefits_v1", "renewal_savings_v1", "renewal_followup_v1",
   "loan_eligibility_flow_v1",
+  "loan_fee_waiver_coupon_v1",
   // BFSI · Upsell / Cross-Sell
   "offer_apply_v1", "upsell_offer_v1", "upsell_urgency_v1",
   // BFSI · Collections
@@ -525,6 +558,23 @@ const RAW_SEED_TEMPLATES: WaTemplate[] = [
     body: "Great news {{1}}! The popular {{2}} is back in stock. Thousands grabbed it last time — get yours now.", footer: "Reply STOP to opt out",
     buttons: [{ type: "URL", text: "Buy now" }] },
 
+  // Coupon codes · Copy Code button. The code itself is supplied at send time;
+  // `couponExample` is only the sample Meta reviews.
+  { id: "10248299700201", name: "festive_coupon_v1", category: "Marketing", language: "en", format: "TEXT", status: "Approved", createdAt: "19 Jun 2026",
+    header: "Your festive offer is here",
+    body: "Hi {{1}}, get {{2}} off your next order above ₹{{3}}. Copy the code below and apply it at checkout.", footer: "Reply STOP to opt out",
+    buttons: [
+      { type: "Copy Code", text: COPY_CODE_LABEL, couponExample: "FESTIVE20" },
+      { type: "URL", text: "Shop now", url: "https://picomm.in/sale", urlType: "Static", clickTracking: true },
+      { type: "Quick Reply", text: "Not interested" },
+    ] },
+  { id: "10248299700202", name: "loan_fee_waiver_coupon_v1", category: "Marketing", language: "en", format: "TEXT", status: "Approved", createdAt: "19 Jun 2026",
+    body: "Hi {{1}}, apply for your {{2}} by {{3}} and pay no processing fee. Copy the code below and enter it in your application.", footer: "Reply STOP to opt out",
+    buttons: [
+      { type: "Copy Code", text: COPY_CODE_LABEL, couponExample: "ZEROFEE" },
+      { type: "Quick Reply", text: "Talk to an expert" },
+    ] },
+
   // Labs · Approved templates (so a merchant scoped to the Labs WABA still
   // has something to pick from — Labs otherwise ships only draft/pending
   // seeds which the picker filters out).
@@ -586,6 +636,8 @@ export const TEMPLATE_LIMITS = {
   buttonUrlMax: 2000,
   /** Phone Number button national-number length. */
   buttonPhoneMax: 20,
+  /** Coupon code length, for both the review sample and the code sent. */
+  couponCodeMax: 20,
   /** Header text supports at most one variable. */
   headerVarsMax: 1,
   /** Footer text supports no variables. */
@@ -611,6 +663,15 @@ export function bodyTooManyVariables(text: string): boolean {
   return vars > fixedWords;
 }
 
+/** Why a coupon code can't be used, or null when it's fine. Shared by the
+ *  template sample, the journey node and broadcasts. */
+export function couponCodeError(code?: string): string | null {
+  const c = code?.trim() ?? "";
+  if (!c) return "Enter a coupon code.";
+  if (c.length > TEMPLATE_LIMITS.couponCodeMax) return `Coupon codes can be at most ${TEMPLATE_LIMITS.couponCodeMax} characters.`;
+  return null;
+}
+
 /** Required-field errors for the current buttons (missing text / URL / phone,
  *  plus Meta's "no two buttons may share the same text" rule). */
 export function buttonFieldErrors(buttons: TemplateButton[]): string[] {
@@ -621,6 +682,7 @@ export function buttonFieldErrors(buttons: TemplateButton[]): string[] {
     if (b.type === "URL" && !b.url?.trim()) errors.push(`Button ${n}: add a website URL.`);
     if (b.type === "Phone Number" && !b.phone?.trim()) errors.push(`Button ${n}: add a phone number.`);
     if (b.type === "Link Flow" && !b.flowId?.trim()) errors.push(`Button ${n}: pick a Flow Form.`);
+    if (b.type === "Copy Code" && couponCodeError(b.couponExample)) errors.push(`Button ${n}: add a sample coupon code.`);
   });
   // Duplicate button text (case-insensitive) — Meta blocks identical labels.
   const counts = new Map<string, number>();

@@ -20,7 +20,7 @@
 import { useMemo, useState } from "react";
 import { cn } from "@/lib/utils";
 import {
-  Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, CircleDashed, CircleDot,
+  Check, CheckCheck, ChevronDown, ChevronRight, CircleAlert, CircleDashed, CircleDot, Copy,
   ExternalLink, FileText, MessageCircle, MessageSquare, MessageSquareText,
   Phone, PhoneCall, PhoneMissed, Reply, Sparkles, Video, Workflow,
 } from "lucide-react";
@@ -409,6 +409,7 @@ const BUTTON_ICONS: Record<NonNullable<WaTemplatePreview["buttons"]>[number]["ki
   url: ExternalLink,
   phone: Phone,
   flow: Workflow,
+  copy_code: Copy,
 };
 
 function TemplateButton({
@@ -420,7 +421,7 @@ function TemplateButton({
   // kind must declare its icon rather than silently rendering a handset.
   const Icon = BUTTON_ICONS[btn.kind] ?? Reply;
   return (
-    <div className="flex items-center justify-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-ai">
+    <div className="flex items-center justify-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-ai" title={btn.kind === "copy_code" ? `Copies ${btn.code}` : undefined}>
       <Icon className="h-3.5 w-3.5" />
       <span className="truncate">{btn.label}</span>
     </div>

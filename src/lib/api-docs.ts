@@ -194,7 +194,8 @@ const WA_BODY: Param[] = [
   { name: "template_id", type: "string", required: true, description: "Approved WhatsApp template ID." },
   { name: "language",    type: "string", required: true, description: "BCP-47 language code, for example en_US." },
   { name: "from",        type: "string", required: true, description: "WhatsApp phone number ID (WABA sender)." },
-  { name: "records",     type: "array<object>", required: true, description: "Recipients and template variables. Each item: { to, variables }." },
+  { name: "records",     type: "array<object>", required: true, description: "Recipients and template variables. Each item: { to, variables, coupon_code }." },
+  { name: "records[].coupon_code", type: "string", required: false, description: "The code the customer copies when they tap Copy code. Required on every record when the template has a Copy code button, otherwise leave it out. Max 20 characters." },
 ];
 const SMS_BODY: Param[] = [
   { name: "template_id", type: "string", required: true, description: "Approved DLT-registered SMS template ID." },
@@ -234,6 +235,20 @@ const WA_REQUEST = `curl -X POST '${BASE_URL}/v1/messages/whatsapp/send' \\
         "records": [
           { "to": "919876500001", "variables": { "1": "Aniket", "2": "ORD-4471", "3": "\\u20B91,299" } },
           { "to": "919876500002", "variables": { "1": "Priya",  "2": "ORD-4472", "3": "\\u20B9899"   } }
+        ]
+      }'
+
+# Coupon template: one code per record, the same or different
+curl -X POST '${BASE_URL}/v1/messages/whatsapp/send' \\
+  -H 'Content-Type: application/json' \\
+  -H 'X-API-Key: pk_YOUR_API_KEY' \\
+  -d '{
+        "template_id": "10248299700201",
+        "language": "en",
+        "from": "PHONE_NUMBER_ID",
+        "records": [
+          { "to": "919876500001", "variables": { "1": "Aniket", "2": "20%", "3": "999" }, "coupon_code": "FESTIVE20" },
+          { "to": "919876500002", "variables": { "1": "Priya",  "2": "20%", "3": "999" }, "coupon_code": "FESTIVE20" }
         ]
       }'`;
 
@@ -439,6 +454,8 @@ export const ENDPOINTS: Endpoint[] = [
     rateLimits: RATE_LIMITS,
     notes: [
       'Variables use positional keys ("1", "2", ...) matching the template\'s variable positions.',
+      "Templates with a Copy code button need coupon_code on every record. A record where it is missing or longer than 20 characters is rejected with invalid_payload; the other records still go out.",
+      "Copy code taps are not reported in webhooks or analytics. The tap only copies the code on the customer's phone.",
       "Sends are counted in Channel Analytics > WhatsApp exactly like any other send.",
     ],
   },

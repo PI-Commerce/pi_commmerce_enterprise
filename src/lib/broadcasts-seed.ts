@@ -18,6 +18,11 @@ export type BroadcastStatus =
   | "failed"
   | "terminated";
 
+/** One code for every recipient, or each recipient's own from a CSV column. */
+export type BroadcastCoupon =
+  | { mode: "shared"; code: string }
+  | { mode: "column"; column: string };
+
 export type BroadcastRow = {
   id: string;
   name: string;
@@ -46,6 +51,8 @@ export type BroadcastRow = {
    */
   wabaId?: string;
   phoneNumberId?: string;
+  /** WhatsApp templates with a Copy Code button only: where the code came from. */
+  coupon?: BroadcastCoupon;
   /**
    * Present only when the broadcast was created via the Schedule tab on the
    * Create modal. Pre-formatted for display in the runs table ("Tomorrow,

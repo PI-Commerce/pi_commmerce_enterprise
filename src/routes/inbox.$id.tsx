@@ -28,7 +28,7 @@ import {
 } from "@/lib/leads-data";
 import {
   ArrowLeft, User, Phone, Mail, Calendar,
-  Check, CheckCheck, CircleAlert, CircleDashed, CircleDot,
+  Check, CheckCheck, CircleAlert, CircleDashed, CircleDot, Copy,
   ExternalLink, FileText, Reply, Sparkles, Video,
   MessageCircle, MessageSquare, MessageSquareText,
   Megaphone, Flag, ChevronDown, ChevronRight, PhoneMissed, PhoneCall, Workflow,
@@ -641,6 +641,7 @@ const BUTTON_ICONS: Record<NonNullable<WaTemplatePreview["buttons"]>[number]["ki
   url: ExternalLink,
   phone: Phone,
   flow: Workflow,
+  copy_code: Copy,
 };
 
 function TemplateButton({ btn }: { btn: NonNullable<WaTemplatePreview["buttons"]>[number] }) {
@@ -648,7 +649,7 @@ function TemplateButton({ btn }: { btn: NonNullable<WaTemplatePreview["buttons"]
   // kind must declare its icon rather than silently rendering a handset.
   const Icon = BUTTON_ICONS[btn.kind] ?? Reply;
   return (
-    <div className="flex items-center justify-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-ai">
+    <div className="flex items-center justify-center gap-1.5 px-3 py-2 text-[12.5px] font-medium text-ai" title={btn.kind === "copy_code" ? `Copies ${btn.code}` : undefined}>
       <Icon className="h-3.5 w-3.5" />
       <span className="truncate">{btn.label}</span>
     </div>

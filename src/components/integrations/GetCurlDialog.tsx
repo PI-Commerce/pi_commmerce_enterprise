@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
@@ -10,6 +10,8 @@ import { Copy, Check, Eye, EyeOff, Info, AlertTriangle } from "lucide-react";
 import {
   curlSnippet, endpointFor, sendersFor, SENDER_META, DEMO_API_KEY, type CurlTemplate,
 } from "@/lib/template-send";
+import { TEMPLATE_LIMITS } from "@/lib/waba-templates";
+import { useWorkspaceSession } from "@/lib/waba-store";
 
 /**
  * "Get Curl" — the ready-to-fire curl for a single template. Reused by the
@@ -30,25 +32,33 @@ export function GetCurlDialog({
   const [revealed, setRevealed] = useState(false);
   const [copied, setCopied] = useState(false);
   const [senderId, setSenderId] = useState<string>("");
+  const wabas = useWorkspaceSession()?.wabas;
+  const senders = useMemo(() => (template ? sendersFor(template, wabas) : []), [template, wabas]);
 
   // Hydrate the sender when the template changes: use the template's pinned
   // sender, else auto-select when there's exactly one, else force a choice.
   useEffect(() => {
     if (!template) return;
-    const senders = sendersFor(template.channel);
     setSenderId(template.defaultSenderId ?? (senders.length === 1 ? senders[0].id : ""));
-  }, [template]);
+  }, [template, senders]);
 
   if (!template) return null;
 
-  const senders = sendersFor(template.channel);
   const meta = SENDER_META[template.channel];
   const noSenders = senders.length === 0;
   const needsSender = !noSenders && !senderId;
   const blocked = noSenders || needsSender;
+  const toReplace = [
+    "phone number",
+    ...(template.variables.length ? ["variable values"] : []),
+    ...(template.couponCode ? ["coupon code"] : []),
+  ];
+  const replaceList = toReplace.length > 1
+    ? `${toReplace.slice(0, -1).join(", ")} and ${toReplace[toReplace.length - 1]}`
+    : toReplace[0];
 
   const shown = curlSnippet(template, {
-    apiKey: revealed ? DEMO_API_KEY : "YOUR_API_KEY",
+    apiKey: revealed ? DEMO_API_KEY : "pk_YOUR_API_KEY",
     senderId: senderId || undefined,
   });
 
@@ -69,7 +79,7 @@ export function GetCurlDialog({
           <DialogTitle>Get cURL</DialogTitle>
           <DialogDescription>
             Fire <span className="font-medium text-foreground">{template.name}</span> straight from your system.
-            Replace the phone number{template.variables.length ? " and variable values" : ""}, then send.
+            Replace the {replaceList}, then send.
           </DialogDescription>
         </DialogHeader>
 
@@ -100,7 +110,7 @@ export function GetCurlDialog({
               <SelectContent>
                 {senders.map((s) => (
                   <SelectItem key={s.id} value={s.id}>
-                    <span className="flex flex-col">
+                    <span className="flex flex-col text-left">
                       <span className="text-[12.5px]">{s.label}</span>
                       {s.meta && <span className="text-[10.5px] text-muted-foreground">{s.meta}</span>}
                     </span>
@@ -113,8 +123,8 @@ export function GetCurlDialog({
             <div className="flex items-start gap-2 text-[11px] text-warning">
               <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" />
               <span>
-                This merchant has {senders.length} senders on this channel — pick one. The API rejects a
-                send with no <code className="font-mono">{meta.field}</code> (<code className="font-mono">400 SENDER_REQUIRED</code>).
+                You have {senders.length} senders to choose from. Pick one, because every send needs a{" "}
+                <code className="font-mono">{meta.field}</code>.
               </span>
             </div>
           )}
@@ -147,8 +157,15 @@ export function GetCurlDialog({
           <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
           <p>
             Keep your API key secret. Add more objects to{" "}
-            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-[11px] text-foreground">recipients</code>{" "}
+            <code className="rounded bg-secondary px-1 py-0.5 font-mono text-[11px] text-foreground">records</code>{" "}
             to send to multiple people. A campaign and run are created automatically, so this still shows up in Analytics.
+            {template.couponCode && (
+              <>
+                {" "}Every record needs a{" "}
+                <code className="rounded bg-secondary px-1 py-0.5 font-mono text-[11px] text-foreground">coupon_code</code>{" "}
+                of up to {TEMPLATE_LIMITS.couponCodeMax} characters. Use the same one for everyone or a different one each.
+              </>
+            )}
           </p>
         </div>
       </DialogContent>

@@ -225,6 +225,13 @@ export type PresetConfig = {
    * payload as optional, so an unmapped field just renders empty.
    */
   waFlowPrefill?: PresetVarMap[];
+  // ---- WhatsApp coupon code (template COPY_CODE button) ----
+  /**
+   * The code the Copy Code button copies. `def` is either one fixed code for
+   * everyone or an upstream key holding a per-lead code. Required by Meta
+   * whenever the template has a Copy Code button.
+   */
+  waCouponCode?: PresetVarMap;
   // ---- WhatsApp Freeform Workflow core ----
   /** Selected Freeform Workflow id (only "ready"-state workflows are pickable). */
   ffWorkflowId?: string;

@@ -33,6 +33,8 @@ import { flowById, flowFields, getFlowForms } from "./flow-forms-seed";
  *    its own stable handle instead (see FLOW_OUTPUT / whatsappOutputs), kept
  *    outside the positional `btn_*` sequence so that adding a Flow button to a
  *    live template never shifts the button indices saved campaigns reference.
+ *  - Copy Code: not branchable. The tap only copies the code on the customer's
+ *    phone, and Meta's docs describe no webhook for it.
  */
 export function isBranchableButton(b: TemplateButton): boolean {
   if (b.type === "Quick Reply") return true;
@@ -43,6 +45,11 @@ export function isBranchableButton(b: TemplateButton): boolean {
 /** The Flow button on a template, if it has one (Meta allows at most one). */
 export function flowButton(t?: WaTemplate): TemplateButton | undefined {
   return (t?.buttons ?? []).find((b) => b.type === "Link Flow");
+}
+
+/** The Copy Code button on a template, if it has one (Meta allows at most one). */
+export function couponButton(t?: WaTemplate): TemplateButton | undefined {
+  return (t?.buttons ?? []).find((b) => b.type === "Copy Code");
 }
 
 /** Resolve by template id (showcase campaigns store ids) or by name (the journey

@@ -65,6 +65,7 @@ export type WaTemplatePreview = {
     | { kind: "url"; label: string; url: string }
     | { kind: "phone"; label: string; phone: string }
     | { kind: "flow"; label: string; flowId: string }
+    | { kind: "copy_code"; label: string; code: string }
   >;
 };
 
@@ -415,6 +416,10 @@ function maybeTemplateFor(
       header: { kind: "text", text: `Hi ${firstName}` },
       body,
       buttons: [
+        // Seasonal sends carry a coupon; Copy Code is always the first button.
+        ...(campaignName.includes("Seasonal")
+          ? [{ kind: "copy_code" as const, label: "Copy code", code: "SEASON40" }]
+          : []),
         { kind: "url", label: linkLabel ?? "Shop now", url: "https://picomm.in/sale" },
         { kind: "phone", label: "Call support", phone: "+911800123456" },
       ],
@@ -450,10 +455,10 @@ function pickFlowAnswers(rng: () => number): { label: string; value: string }[] 
   ];
 }
 
-/** Pull a button label off a template so the follow-up inbound tap looks natural. */
+/** Pull a button label off a template so the follow-up inbound tap looks natural.
+ *  Copy Code is skipped: tapping it sends nothing back to the business. */
 function firstButtonLabel(t: WaTemplatePreview | undefined): string | undefined {
-  if (!t?.buttons?.length) return undefined;
-  return t.buttons[0].label;
+  return t?.buttons?.find((b) => b.kind !== "copy_code")?.label;
 }
 
 function buildMessages(

@@ -4,7 +4,7 @@ import {
   Plus, Search, Type as TypeIcon, Image as ImageIcon, Video, FileText,
   Smile, X, Trash2, Pencil, UploadCloud, Phone, Reply, Workflow, ExternalLink, Check,
   Signal, Wifi, BatteryFull, ChevronLeft, ChevronRight, AlertCircle,
-  Bold, Italic, Strikethrough, Code, Info, List, ArrowUp, ArrowDown, ChevronDown, Copy,
+  Bold, Italic, Strikethrough, Code, Info, List, ArrowUp, ArrowDown, ChevronDown, Copy, Ticket,
   MoreHorizontal, CopyPlus, Terminal, Send as SendIcon,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -36,7 +36,7 @@ import {
   templatesForWaba, TEMPLATE_CATEGORIES, TEMPLATE_BUTTON_TYPES, BUTTON_TYPE_LABELS,
   MEDIA_HINTS, languageLabel, fillVariables, variableCount,
   MAX_TEMPLATE_BUTTONS, cappedButtonTypes, buttonRuleErrors, buttonFieldErrors, duplicateButtonIndexes,
-  bodyEdgeVariable, bodyTooManyVariables,
+  bodyEdgeVariable, bodyTooManyVariables, orderButtons, buttonRank, couponCodeError, COPY_CODE_LABEL,
   TEMPLATE_LIMITS,
   type WaTemplate, type TemplateStatus, type TemplateCategory, type TemplateFormat,
   type TemplateButton, type TemplateButtonType,
@@ -46,7 +46,7 @@ import {
  *  "See all options" (Meta shows the first two when there are more than three). */
 const INLINE_BUTTON_LIMIT = 2;
 
-/** Meta groups buttons into two sections: call-to-action (URL / Phone / Flow)
+/** Meta groups buttons into two sections: call-to-action (URL / Phone / Flow / Copy code)
  *  and quick reply (Custom). Reordering is scoped within a group, and the
  *  "All options" sheet lists CTAs first, then quick replies. */
 function buttonGroup(type: TemplateButtonType): "cta" | "quick" {
@@ -246,6 +246,11 @@ function TemplateList({ templates, onCreate, onEdit, onClone, onDelete }: {
                       <Workflow className="h-2.5 w-2.5" /> Flow
                     </span>
                   )}
+                  {t.buttons?.some((b) => b.type === "Copy Code") && (
+                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full border border-ai/30 bg-ai/10 px-1.5 py-0.5 text-[10px] font-medium text-ai" title="Has a button that copies a coupon code">
+                      <Ticket className="h-2.5 w-2.5" /> Coupon
+                    </span>
+                  )}
                 </span>
                 <span className="mt-0.5 block truncate text-[11px] text-muted-foreground">{languageLabel(t.language)}</span>
               </span>
@@ -423,7 +428,7 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
   const [body, setBody] = useState(initial?.body ?? "");
   const [params, setParams] = useState<string[]>([]);
   const [footer, setFooter] = useState(initial?.footer ?? "");
-  const [buttons, setButtons] = useState<TemplateButton[]>(initial?.buttons ?? []);
+  const [buttons, setButtons] = useState<TemplateButton[]>(() => orderButtons(initial?.buttons ?? []));
 
   // Authentication-only content (Copy-code method). Derived from the seed body
   // when editing an existing auth template, otherwise sensible defaults.
@@ -491,34 +496,48 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
     requestAnimationFrame(() => { ta?.focus(); const p = s + snippet.length; ta?.setSelectionRange(p, p); });
   };
 
+  // `buttons` is kept in saved order (Copy Code, other CTAs, quick replies) so
+  // the editor, the preview and the submitted template always agree.
   const addButtonOfType = (type: TemplateButtonType) =>
     setButtons((b) => (b.length >= MAX_TEMPLATE_BUTTONS
       ? b
-      : [...b, { type, text: "", ...(type === "URL" ? { urlType: "Static" as const, clickTracking: true } : {}) }]));
+      : orderButtons([...b, {
+          type,
+          text: type === "Copy Code" ? COPY_CODE_LABEL : "",
+          ...(type === "URL" ? { urlType: "Static" as const, clickTracking: true } : {}),
+        }])));
   const setButton = (i: number, patch: Partial<TemplateButton>) =>
-    setButtons((b) => b.map((btn, idx) => (idx === i ? { ...btn, ...patch } : btn)));
+    setButtons((b) => orderButtons(b.map((btn, idx) => (idx === i ? { ...btn, ...patch } : btn))));
   const removeButton = (i: number) => setButtons((b) => b.filter((_, idx) => idx !== i));
   // Reorder within the same group only: quick replies move among themselves and
-  // CTAs among themselves (swap with the nearest same-group neighbour).
+  // CTAs among themselves (swap with the nearest same-group neighbour). Copy
+  // Code is pinned first, so it has no neighbour to swap with.
   const moveButton = (i: number, dir: -1 | 1) =>
     setButtons((b) => {
-      const g = buttonGroup(b[i].type);
+      const g = buttonRank(b[i].type);
       let j = -1;
       for (let k = i + dir; k >= 0 && k < b.length; k += dir) {
-        if (buttonGroup(b[k].type) === g) { j = k; break; }
+        if (buttonRank(b[k].type) === g) { j = k; break; }
       }
       if (j === -1) return b;
       const n = [...b]; [n[i], n[j]] = [n[j], n[i]]; return n;
     });
   const canMove = (i: number, dir: -1 | 1) => {
-    const g = buttonGroup(buttons[i].type);
+    const g = buttonRank(buttons[i].type);
     for (let k = i + dir; k >= 0 && k < buttons.length; k += dir) {
-      if (buttonGroup(buttons[k].type) === g) return true;
+      if (buttonRank(buttons[k].type) === g) return true;
     }
     return false;
   };
   const dupButtons = duplicateButtonIndexes(buttons);
-  const capped = cappedButtonTypes(buttons);
+  const copyCodeAllowed = category === "Marketing";
+  // Types that can't be picked right now: at Meta's cap, or wrong category.
+  const blockedTypes = (excludeIndex?: number) => {
+    const blocked = cappedButtonTypes(buttons, excludeIndex);
+    if (!copyCodeAllowed) blocked.add("Copy Code");
+    return blocked;
+  };
+  const capped = blockedTypes();
   // Meta renders buttons in two sections: call-to-action (URL / Phone) and quick
   // reply (Custom). Keep the global index so move / edit handlers stay correct.
   const ctaIdxs = buttons.map((_, i) => i).filter((i) => buttonGroup(buttons[i].type) === "cta");
@@ -555,7 +574,7 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
   }
 
   // Button errors = Meta caps (1 phone / 2 URL) + missing required fields + duplicate labels.
-  const buttonErrors = isAuth ? [] : [...buttonRuleErrors(buttons), ...buttonFieldErrors(buttons)];
+  const buttonErrors = isAuth ? [] : [...buttonRuleErrors(buttons, category), ...buttonFieldErrors(buttons)];
   const hasErrors = Object.keys(errors).length > 0 || buttonErrors.length > 0;
 
   const submit = () => {
@@ -877,13 +896,14 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
                         {t === "URL" && <span className="text-[10.5px] text-muted-foreground">2 max</span>}
                         {t === "Phone Number" && <span className="text-[10.5px] text-muted-foreground">1 max</span>}
                         {t === "Link Flow" && <span className="text-[10.5px] text-muted-foreground">1 max</span>}
+                        {t === "Copy Code" && <span className="text-[10.5px] text-muted-foreground">{copyCodeAllowed ? "1 max" : "Marketing only"}</span>}
                       </DropdownMenuItem>
                     ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
               </div>
               <p className="mb-3 text-[11px] text-muted-foreground">
-                Create buttons that let customers respond to your message or take action. You can add up to {MAX_TEMPLATE_BUTTONS} buttons (max 1 call button, 2 website buttons, 1 Flow button). If you add more than three, they appear in a list under "See all options".
+                Create buttons that let customers respond to your message or take action. You can add up to {MAX_TEMPLATE_BUTTONS} buttons (max 1 call button, 2 website buttons, 1 Flow button, 1 copy code button on Marketing templates). A copy code button always comes first, and quick replies always come last. If you add more than three, they appear in a list under "See all options".
               </p>
               {buttons.length === 0 ? (
                 <p className="py-2 text-center text-[12px] text-muted-foreground">No buttons added. Use "Add button" to create one.</p>
@@ -901,7 +921,8 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
                             canUp={canMove(i, -1)}
                             canDown={canMove(i, 1)}
                             button={buttons[i]}
-                            capped={cappedButtonTypes(buttons, i)}
+                            capped={blockedTypes(i)}
+                            copyCodeAllowed={copyCodeAllowed}
                             dialCode={dialCode}
                             duplicate={dupButtons.has(i)}
                             showErrors={showErrors}
@@ -926,7 +947,8 @@ function TemplateForm({ waba, initial, onCancel, onSave }: {
                             canUp={canMove(i, -1)}
                             canDown={canMove(i, 1)}
                             button={buttons[i]}
-                            capped={cappedButtonTypes(buttons, i)}
+                            capped={blockedTypes(i)}
+                            copyCodeAllowed={copyCodeAllowed}
                             dialCode={dialCode}
                             duplicate={dupButtons.has(i)}
                             showErrors={showErrors}
@@ -1188,19 +1210,21 @@ function PhonePreview({ displayName, format, mediaName, header, body, footer, bu
 }
 
 function ButtonGlyph({ type }: { type: TemplateButtonType }) {
-  const Icon = type === "URL" ? ExternalLink : type === "Phone Number" ? Phone : type === "Link Flow" ? Workflow : Reply;
+  const Icon = type === "URL" ? ExternalLink : type === "Phone Number" ? Phone : type === "Link Flow" ? Workflow : type === "Copy Code" ? Copy : Reply;
   return <Icon className="h-3.5 w-3.5" />;
 }
 
 /** A single full-width button row (Meta layout): reorder controls + a labeled
  *  set of fields that depends on the button type, plus inline field errors. */
-function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, duplicate, showErrors, flows, onChange, onRemove, onMove }: {
+function ButtonEditor({ index, scope, canUp, canDown, button, capped, copyCodeAllowed, dialCode, duplicate, showErrors, flows, onChange, onRemove, onMove }: {
   index: number;
   scope: "cta" | "quick";
   canUp: boolean;
   canDown: boolean;
   button: TemplateButton;
   capped: Set<TemplateButtonType>;
+  /** Meta only accepts Copy Code buttons on Marketing templates. */
+  copyCodeAllowed: boolean;
   dialCode: string;
   duplicate: boolean;
   showErrors: boolean;
@@ -1210,11 +1234,29 @@ function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, 
   onRemove: () => void;
   onMove: (dir: -1 | 1) => void;
 }) {
-  const { buttonTextMax, buttonUrlMax, buttonPhoneMax } = TEMPLATE_LIMITS;
-  const textErr = showErrors ? (!button.text.trim() ? "Add button text." : duplicate ? "You can't use the same text for multiple buttons." : "") : "";
+  const { buttonTextMax, buttonUrlMax, buttonPhoneMax, couponCodeMax } = TEMPLATE_LIMITS;
+  const isCopyCode = button.type === "Copy Code";
+  const textErr = showErrors && !isCopyCode ? (!button.text.trim() ? "Add button text." : duplicate ? "You can't use the same text for multiple buttons." : "") : "";
   const urlErr = showErrors && button.type === "URL" && !button.url?.trim() ? "Add a website URL." : "";
   const phoneErr = showErrors && button.type === "Phone Number" && !button.phone?.trim() ? "Enter a valid phone number." : "";
   const flowErr = showErrors && button.type === "Link Flow" && !button.flowId?.trim() ? "Pick a Flow Form." : "";
+  const couponErr = showErrors && isCopyCode && couponCodeError(button.couponExample) ? "Add a sample coupon code." : "";
+  // Shown straight away: it's caused by changing the category elsewhere on the
+  // page, so waiting for submit would hide why the template became invalid.
+  const categoryErr = isCopyCode && !copyCodeAllowed
+    ? "Copy offer code buttons are only allowed on Marketing templates. Change the category or remove this button."
+    : "";
+  // The Copy Code label is fixed by WhatsApp, so it's set on the way in and
+  // cleared on the way out.
+  const changeType = (type: TemplateButtonType) => {
+    if (type === button.type) return;
+    onChange({
+      type,
+      ...(type === "URL" && !button.urlType ? { urlType: "Static" as const } : {}),
+      ...(type === "Copy Code" ? { text: COPY_CODE_LABEL } : {}),
+      ...(isCopyCode ? { text: "", couponExample: undefined } : {}),
+    });
+  };
   const pickedFlow = flows.find((f) => f.flowId === button.flowId);
   // The type dropdown only offers types from this button's section.
   const typeOptions: TemplateButtonType[] = scope === "quick"
@@ -1234,7 +1276,7 @@ function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, 
 
         <div className="grid min-w-0 flex-1 gap-2.5 [grid-template-columns:repeat(auto-fit,minmax(140px,1fr))]">
           <FieldLabel label={scope === "quick" ? "Type" : "Type of action"} className="min-w-0">
-            <Select value={button.type} onValueChange={(v) => onChange({ type: v as TemplateButtonType, ...(v === "URL" && !button.urlType ? { urlType: "Static" } : {}) })}>
+            <Select value={button.type} onValueChange={(v) => changeType(v as TemplateButtonType)}>
               <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
               <SelectContent>
                 {typeOptions.map((t) => (
@@ -1244,8 +1286,18 @@ function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, 
             </Select>
           </FieldLabel>
           <FieldLabel label="Button text" className="min-w-0">
-            <CharInput value={button.text} max={buttonTextMax} onChange={(v) => onChange({ text: v })} placeholder="Button text" invalid={!!textErr} />
+            {isCopyCode ? (
+              <Input value={COPY_CODE_LABEL} disabled aria-label="Button text, set by WhatsApp" title="WhatsApp sets this label. It can't be changed." className="h-8 text-sm" />
+            ) : (
+              <CharInput value={button.text} max={buttonTextMax} onChange={(v) => onChange({ text: v })} placeholder="Button text" invalid={!!textErr} />
+            )}
           </FieldLabel>
+
+          {isCopyCode && (
+            <FieldLabel label="Sample coupon code" className="min-w-0">
+              <CharInput value={button.couponExample ?? ""} max={couponCodeMax} onChange={(v) => onChange({ couponExample: v })} placeholder="SAVE20" invalid={!!couponErr} />
+            </FieldLabel>
+          )}
 
           {button.type === "URL" && (
             <>
@@ -1359,12 +1411,20 @@ function ButtonEditor({ index, scope, canUp, canDown, button, capped, dialCode, 
         </p>
       )}
 
-      {(textErr || urlErr || phoneErr || flowErr) && (
+      {isCopyCode && (
+        <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+          The sample is only for Meta's review. You set the real code when you send. Coupon templates don't display on WhatsApp Web, so customers need to open them on their phone.
+        </p>
+      )}
+
+      {(textErr || urlErr || phoneErr || flowErr || couponErr || categoryErr) && (
         <div className="mt-1.5 space-y-0.5">
           {textErr && <ErrText msg={textErr} />}
           {urlErr && <ErrText msg={urlErr} />}
           {phoneErr && <ErrText msg={phoneErr} />}
           {flowErr && <ErrText msg={flowErr} />}
+          {couponErr && <ErrText msg={couponErr} />}
+          {categoryErr && <ErrText msg={categoryErr} />}
         </div>
       )}
     </div>

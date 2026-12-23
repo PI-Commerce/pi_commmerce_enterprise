@@ -1,13 +1,18 @@
 /**
  * Get-cURL helpers — builds the ready-to-fire curl shown in the template row's
- * "Get Curl" dialog. A template is callable directly: POST its id + recipients,
+ * "Get Curl" dialog. A template is callable directly: POST its id + records,
  * the platform creates a campaign + run internally. Mock only; no real backend.
+ *
+ * The request shape must match Developer > API Docs (`api-docs.ts`), which is
+ * the source of truth for field names, headers and value formats.
  */
 
 import { type WaTemplate } from "@/lib/waba-templates";
+import { couponButton } from "@/lib/wa-outputs";
 import { type SmsTemplate, smsPlaceholders } from "@/lib/sms-templates";
 import { type RcsTemplate, templatePlaceholders } from "@/lib/rcs-templates";
 import { SEED_RCS_CONFIG } from "@/lib/rcs-config";
+import type { Waba } from "@/lib/waba-onboarding";
 
 /** The (fake) send endpoint we advertise. */
 export const SEND_API_BASE = "https://api.picommerce.paytm.com/v1";
@@ -24,7 +29,12 @@ export type CurlTemplate = {
   id: string;
   name: string;
   language?: string;
+  /** WhatsApp only: the WABA that owns the template, so only its numbers are offered. */
+  wabaId?: string;
   variables: TemplateVar[];
+  /** Sample code for WhatsApp templates with a Copy Code button. Set only when
+   *  the template has one, because every recipient then needs a `coupon_code`. */
+  couponCode?: string;
   /**
    * The sender this template is already pinned to, if any. SMS templates carry a
    * DLT header and RCS templates carry an agent, so those resolve automatically;
@@ -44,7 +54,7 @@ export type Sender = { id: string; label: string; meta?: string };
 
 /**
  * Per-channel sender metadata: the JSON field the API expects, plus the copy used
- * in the dialog. WhatsApp sends from a phone number (`from`), SMS from a DLT header
+ * in the dialog. WhatsApp sends from a phone number ID (`from`), SMS from a DLT header
  * (`sender_id`), RCS from an agent (`agent_id`).
  */
 export const SENDER_META: Record<
@@ -55,7 +65,7 @@ export const SENDER_META: Record<
     field: "from",
     label: "Send from",
     hint: "A WABA can hold several numbers, so the API needs an explicit one.",
-    placeholder: "YOUR_WHATSAPP_NUMBER",
+    placeholder: "PHONE_NUMBER_ID",
     empty: "No WhatsApp number connected — add one in Channels → WhatsApp.",
   },
   sms: {
@@ -74,17 +84,6 @@ export const SENDER_META: Record<
   },
 };
 
-/**
- * Merchant's WhatsApp numbers (a WABA can hold more than one). The `id` is the
- * E.164 number the caller puts in `from` — human-readable and consistent with
- * SMS/RCS, which also expose a friendly sender. The platform resolves it to
- * Meta's phone_number_id server-side; the opaque id is never in the payload.
- */
-const WHATSAPP_SENDERS: Sender[] = [
-  { id: "+919810012345", label: "+91 98100 12345", meta: "Paytm Commerce · verified" },
-  { id: "+919004588210", label: "+91 90045 88210", meta: "Paytm Offers · verified" },
-];
-
 /** Merchant's DLT-registered headers. */
 const SMS_SENDERS: Sender[] = [
   { id: "PICOMM", label: "PICOMM", meta: "Transactional" },
@@ -92,10 +91,14 @@ const SMS_SENDERS: Sender[] = [
   { id: "PIOFFR", label: "PIOFFR", meta: "Promotional" },
 ];
 
-/** The senders available for a channel, in display order. */
-export function sendersFor(channel: CurlChannel): Sender[] {
-  if (channel === "whatsapp") return WHATSAPP_SENDERS;
-  if (channel === "sms") return SMS_SENDERS;
+/** The senders a template can go out from, in display order. A WhatsApp template
+ *  can only be sent from numbers on its own WABA; `from` takes the number's ID. */
+export function sendersFor(t: CurlTemplate, wabas: Waba[] = []): Sender[] {
+  if (t.channel === "whatsapp") {
+    const waba = wabas.find((w) => w.id === t.wabaId);
+    return (waba?.phones ?? []).map((p) => ({ id: p.id, label: p.display, meta: `${p.displayName} · ID ${p.id}` }));
+  }
+  if (t.channel === "sms") return SMS_SENDERS;
   // RCS — flatten every agent across the merchant's brands.
   return SEED_RCS_CONFIG.brands.flatMap((b) =>
     b.agents.map((a) => ({ id: a.id, label: a.name, meta: `${b.name} · ${a.type}` })),
@@ -121,12 +124,16 @@ export function extractVariables(...texts: (string | undefined)[]): number[] {
 
 /** Adapt a WhatsApp template into the channel-agnostic curl descriptor. */
 export function waToCurlTemplate(t: WaTemplate): CurlTemplate {
+  const coupon = couponButton(t);
   return {
     channel: "whatsapp",
     id: t.id,
     name: t.name,
     language: t.language,
+    wabaId: t.wabaId,
     variables: extractVariables(t.body).map((n) => ({ token: String(n), sample: sampleFor(n) })),
+    // A draft can still be missing its sample code.
+    ...(coupon ? { couponCode: coupon.couponExample?.trim() || "YOUR_COUPON_CODE" } : {}),
   };
 }
 
@@ -191,8 +198,9 @@ export function curlSnippet(
   const variables: Record<string, string> = {};
   for (const v of t.variables) variables[v.token] = v.sample;
 
-  const recipient: Record<string, unknown> = { to: opts.phone ?? "+919876543210" };
-  if (t.variables.length) recipient.variables = variables;
+  const record: Record<string, unknown> = { to: opts.phone ?? "919876543210" };
+  if (t.variables.length) record.variables = variables;
+  if (t.couponCode) record.coupon_code = t.couponCode;
 
   // Sender is a top-level field (per channel: `from` / `sender_id` / `agent_id`).
   // Fall back to the channel placeholder so the shape is always visible even
@@ -204,7 +212,7 @@ export function curlSnippet(
     template_id: t.id,
     ...(t.language ? { language: t.language } : {}),
     [senderField]: senderValue,
-    recipients: [recipient],
+    records: [record],
   };
 
   const json = JSON.stringify(body, null, 2)
@@ -214,8 +222,8 @@ export function curlSnippet(
 
   return [
     `curl -X POST '${endpointFor(t.channel)}' \\`,
-    `  -H 'Authorization: Bearer ${opts.apiKey}' \\`,
     `  -H 'Content-Type: application/json' \\`,
+    `  -H 'X-API-Key: ${opts.apiKey}' \\`,
     `  -d '${json}'`,
   ].join("\n");
 }

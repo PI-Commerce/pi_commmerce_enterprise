@@ -26,7 +26,7 @@ import {
 import { toast } from "sonner";
 import type { WorkflowNodeData, NodeKind, PresetConfig, PresetBranch, PresetCondition, PresetVarMap, PresetValueRemap, NodeOutput } from "@/lib/campaign-types";
 import { NODE_LABELS, SAMPLE_WORKFLOW_VARIABLES, branchConditions } from "@/lib/campaign-types";
-import { SEED_TEMPLATES, templatesForWaba, MEDIA_HINTS, validateMediaUrl, type TemplateFormat } from "@/lib/waba-templates";
+import { SEED_TEMPLATES, templatesForWaba, MEDIA_HINTS, validateMediaUrl, couponCodeError, TEMPLATE_LIMITS, type TemplateFormat } from "@/lib/waba-templates";
 import { useSelectedWaba, useWorkspaceSession } from "@/lib/waba-store";
 import type { Waba, WorkspaceSession } from "@/lib/waba-onboarding";
 import {
@@ -35,7 +35,7 @@ import {
   smsOutputs, SMS_DLR_WINDOWS, DEFAULT_SMS_DLR_WINDOW,
   rcsOutputs, RCS_DLR_WINDOWS, DEFAULT_RCS_DLR_WINDOW,
   chatOutputs,
-  flowButton,
+  flowButton, couponButton,
 } from "@/lib/wa-outputs";
 import { flowById, getFlowForms, prefillableFields } from "@/lib/flow-forms-seed";
 import {
@@ -1572,14 +1572,28 @@ function WhatsAppCore({
     onChange({ config: { ...config, waFlowPrefill: next } });
   };
 
+  // A Copy Code button needs the actual code at send time: Meta requires the
+  // `coupon_code` parameter, so unlike Flow prefill this step gates the node.
+  const couponBtn = couponButton(template);
+  const waCouponCode: PresetVarMap = config?.waCouponCode ?? { v: "coupon_code", def: "", mode: "constant" };
+  const couponConstantError =
+    couponBtn && waCouponCode.mode === "constant" && waCouponCode.def.trim()
+      ? couponCodeError(waCouponCode.def)
+      : null;
+  const couponMapped = !!waCouponCode.def.trim() && !couponConstantError;
+  const setWaCouponCode = (def: string, m?: "variable" | "constant") => {
+    onChange({ config: { ...config, waCouponCode: { v: "coupon_code", def, mode: m ?? waCouponCode.mode } } });
+  };
+
   // Steps inside the Message card are conditional — the media-header step only
-  // exists for IMAGE/VIDEO/DOCUMENT templates and the Flow prefill step only
-  // when the template carries a Flow button. Number them by position rather
+  // exists for IMAGE/VIDEO/DOCUMENT templates, the coupon step only with a Copy
+  // Code button and the Flow prefill step only with a Flow button. Number them by position rather
   // than hand-numbering literals, so adding or reordering a step is one edit.
-  type WaStep = "template" | "media" | "prefill" | "vars";
+  type WaStep = "template" | "media" | "coupon" | "prefill" | "vars";
   const stepOrder: WaStep[] = [
     "template",
     ...(mediaFormat ? (["media"] as const) : []),
+    ...(couponBtn ? (["coupon"] as const) : []),
     ...(flowBtn ? (["prefill"] as const) : []),
     "vars",
   ];
@@ -1615,13 +1629,16 @@ function WhatsAppCore({
 
   useEffect(() => {
     const mediaOk = !mediaFormat || mediaMapped;
+    const couponOk = !couponBtn || couponMapped;
     const err = !numberSelected
       ? "Select a connected WhatsApp number"
       : mediaFormat && !mediaMapped
         ? `Map the ${mediaFormat.toLowerCase()} URL for this template's header`
-        : undefined;
-    mark(numberSelected && contentReady && mediaOk, err);
-  }, [numberSelected, contentReady, mediaFormat, mediaMapped]);
+        : !couponOk
+          ? "Set the coupon code for this template's Copy code button"
+          : undefined;
+    mark(numberSelected && contentReady && mediaOk && couponOk, err);
+  }, [numberSelected, contentReady, mediaFormat, mediaMapped, couponBtn, couponMapped]);
 
   // Publish the canvas handles (derived from template buttons) AND persist the
   // config so the node restores correctly when reopened.
@@ -1692,7 +1709,14 @@ function WhatsAppCore({
               <Select
                 value={templateId || undefined}
                 disabled={readOnly}
-                onValueChange={(id) => { setTemplateId(id); setContentReady(true); }}
+                onValueChange={(id) => {
+                  // A code belongs to one offer: never carry it to another template.
+                  if (id !== templateId && config?.waCouponCode) {
+                    onChange({ config: { ...config, waCouponCode: undefined } });
+                  }
+                  setTemplateId(id);
+                  setContentReady(true);
+                }}
               >
                 <SelectTrigger className="h-9 text-sm">
                   <SelectValue placeholder="Choose template…" />
@@ -1733,6 +1757,9 @@ function WhatsAppCore({
                             {b.type === "Link Flow" && (
                               <span className="rounded-sm bg-ai/10 px-1 py-0.5 text-[9.5px] font-medium text-ai">flow</span>
                             )}
+                            {b.type === "Copy Code" && (
+                              <span className="rounded-sm bg-ai/10 px-1 py-0.5 text-[9.5px] font-medium text-ai">coupon</span>
+                            )}
                           </span>
                         );
                       })}
@@ -1771,6 +1798,39 @@ function WhatsAppCore({
                       <p className="text-[10.5px] text-muted-foreground">
                         Meta accepts: {MEDIA_HINTS[mediaFormat].accept}. Must be a public HTTPS URL.
                         Files that exceed the size or format limit are rejected by Meta at send time.
+                      </p>
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* Coupon code — only for templates with a Copy Code button. */}
+            {couponBtn && (
+              <>
+                <div className="border-t border-border/60" />
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <StepChip n={stepNo("coupon")} done={couponMapped} muted={!templateSelected} />
+                    <Label className="flex items-center gap-1 text-[12px] font-medium text-foreground">
+                      Coupon code <span className="text-destructive">*</span>
+                    </Label>
+                  </div>
+                  <div className="space-y-1">
+                    <VariablePicker
+                      key={templateId}
+                      value={waCouponCode.def}
+                      disabled={readOnly}
+                      allowConstant
+                      mode={waCouponCode.mode}
+                      onChange={(v, m) => setWaCouponCode(v, m)}
+                    />
+                    {couponConstantError ? (
+                      <p className="text-[11px] text-destructive">{couponConstantError}</p>
+                    ) : (
+                      <p className="text-[10.5px] text-muted-foreground">
+                        Enter one code for everyone, or switch to a variable to send each customer their own.
+                        Up to {TEMPLATE_LIMITS.couponCodeMax} characters. Copy taps aren't reported, so they can't be used as a branch.
                       </p>
                     )}
                   </div>
@@ -3678,7 +3738,7 @@ function ActionAdvanceBanner({ kind, type1, timeoutHours }: { kind: ActionKind; 
           ? "One output per button (RCS reports clicks for reply, URL and dialer buttons alike), plus fixed “Delivered”, “Failed” and “Timeout”. “Failed” includes handsets that aren't RCS-capable — wire an SMS fallback off it."
         : type1
           ? `Always two outputs: “Text Reply Received” and “Timeout” (no reply within ${window} + any untrackable tap). Wire both.`
-          : `Each trackable button is its own output, plus “Text Reply Received” and “Timeout” (no reply within ${window}). Phone numbers and untracked URLs aren’t trackable — those taps route through “Timeout”. Wire every output.`;
+          : `Each trackable button is its own output, plus “Text Reply Received” and “Timeout” (no reply within ${window}). Phone numbers, copy code buttons and untracked URLs aren’t trackable — those taps route through “Timeout”. Wire every output.`;
   return (
     <div className="mt-4 flex items-start gap-2 rounded-md border border-dashed border-border bg-muted/30 px-2.5 py-2 text-[11px] text-muted-foreground">
       <GitBranch className="mt-0.5 h-3.5 w-3.5 shrink-0" />

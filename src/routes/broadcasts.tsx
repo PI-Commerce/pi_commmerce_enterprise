@@ -21,7 +21,7 @@ import {
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 import { CSV_LIBRARY, makeCsvAsset, type CsvAsset } from "@/lib/data-library";
-import { SEED_TEMPLATES, templatesForWaba } from "@/lib/waba-templates";
+import { SEED_TEMPLATES, templatesForWaba, couponCodeError, TEMPLATE_LIMITS } from "@/lib/waba-templates";
 import { SEED_SMS_TEMPLATES } from "@/lib/sms-templates";
 import { SEED_RCS_TEMPLATES } from "@/lib/rcs-templates";
 import {
@@ -33,11 +33,12 @@ import { SEED_RCS_CONFIG, providerLabel } from "@/lib/rcs-config";
 import { SEED_BROADCASTS } from "@/lib/broadcasts-seed";
 import type {
   BroadcastChannel as Channel,
+  BroadcastCoupon,
   BroadcastRow,
   BroadcastStatus,
 } from "@/lib/broadcasts-seed";
-import { Phone as PhoneIcon, Building2, Radio, Workflow } from "lucide-react";
-import { resolveWaTemplate, flowButton } from "@/lib/wa-outputs";
+import { Phone as PhoneIcon, Building2, Radio, Ticket, Workflow } from "lucide-react";
+import { resolveWaTemplate, flowButton, couponButton } from "@/lib/wa-outputs";
 import { flowById, getFlowForms, prefillableFields } from "@/lib/flow-forms-seed";
 
 export const Route = createFileRoute("/broadcasts")({
@@ -170,6 +171,7 @@ function BroadcastsPage() {
       ...(payload.channel === "whatsapp" && payload.wabaId && payload.phoneNumberId
         ? { wabaId: payload.wabaId, phoneNumberId: payload.phoneNumberId }
         : {}),
+      ...(payload.coupon ? { coupon: payload.coupon } : {}),
     };
     setRows((prev) => [row, ...prev]);
     setCreateOpen(false);
@@ -264,7 +266,15 @@ function BroadcastsPage() {
                         {CHANNEL_LABEL[r.channel]}
                       </span>
                     </td>
-                    <td className="px-4 py-3 font-mono text-[12px] text-muted-foreground">{r.assetName}</td>
+                    <td className="px-4 py-3 font-mono text-[12px] text-muted-foreground">
+                      {r.assetName}
+                      {r.coupon && (
+                        <div className="mt-0.5 flex items-center gap-1 text-[10.5px]">
+                          <Ticket className="h-3 w-3 shrink-0" />
+                          {r.coupon.mode === "shared" ? r.coupon.code : `per recipient · ${r.coupon.column}`}
+                        </div>
+                      )}
+                    </td>
                     <td className="px-4 py-3 text-[12px] text-muted-foreground">{r.csvName}</td>
                     <td className="px-4 py-3">
                       <span className={cn("inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium capitalize", STATUS_TONE[r.status])}>
@@ -417,9 +427,14 @@ type CreateBroadcastPayload = {
   /** WhatsApp only. The (WABA, phone) the modal pinned the broadcast to. */
   wabaId?: string;
   phoneNumberId?: string;
+  /** Only when the template has a Copy Code button. */
+  coupon?: BroadcastCoupon;
 };
 
 type SendMode = "now" | "schedule";
+
+/** CSV column that holds each recipient's own coupon code. */
+const COUPON_COLUMN = "coupon_code";
 
 /**
  * Format a datetime-local value ("2026-09-25T10:00") as the compact display
@@ -506,6 +521,8 @@ function CreateBroadcastDialog({
   const [channel, setChannel] = useState<Channel | "">("");
   const [assetId, setAssetId] = useState("");
   const [csvId, setCsvId] = useState("");
+  const [couponMode, setCouponMode] = useState<BroadcastCoupon["mode"]>("shared");
+  const [couponCode, setCouponCode] = useState("");
   const [localCsvs, setLocalCsvs] = useState<CsvAsset[]>([]);
   const [mode, setMode] = useState<SendMode>("now");
   const [scheduledAt, setScheduledAt] = useState<string>(defaultScheduledAt());
@@ -531,6 +548,8 @@ function CreateBroadcastDialog({
     setChannel(prefillChannel ?? "");
     setAssetId(prefillTemplateId ?? "");
     setCsvId("");
+    setCouponMode("shared");
+    setCouponCode("");
     setLocalCsvs([]);
     setMode("now");
     setScheduledAt(defaultScheduledAt());
@@ -587,7 +606,16 @@ function CreateBroadcastDialog({
   // modal itself. Non-whatsapp broadcasts have their identity embedded in the
   // template so those fields don't gate the button.
   const senderValid = channel !== "whatsapp" || (!!bmId && !!wabaId && !!phoneNumberId);
-  const canSend = !!channel && !!asset && !!csv && name.trim().length > 0 && scheduleValid && senderValid;
+  // Meta requires a code on every send of a Copy Code template.
+  const hasCoupon = channel === "whatsapp" && !!couponButton(resolveWaTemplate(assetId));
+  const couponValid = !hasCoupon || couponMode === "column" || !couponCodeError(couponCode);
+  const canSend = !!channel && !!asset && !!csv && name.trim().length > 0 && scheduleValid && senderValid && couponValid;
+
+  // A code belongs to one offer: never carry it to another template.
+  const pickTemplate = (id: string) => {
+    if (id !== assetId) setCouponCode("");
+    setAssetId(id);
+  };
 
   const submit = () => {
     if (!canSend || !channel || !asset || !csv) return;
@@ -600,6 +628,11 @@ function CreateBroadcastDialog({
       csvName: csv.name,
       audienceSize: csv.rowCount > 0 ? csv.rowCount : 1000,
       ...(channel === "whatsapp" ? { wabaId, phoneNumberId } : {}),
+      ...(hasCoupon
+        ? { coupon: couponMode === "shared"
+            ? { mode: "shared" as const, code: couponCode.trim() }
+            : { mode: "column" as const, column: COUPON_COLUMN } }
+        : {}),
       ...(mode === "schedule" ? { scheduledFor: formatScheduledFor(scheduledAt) } : {}),
     });
     reset();
@@ -760,7 +793,7 @@ function CreateBroadcastDialog({
                 <Label className="text-xs">
                   Template <span className="text-destructive">*</span>
                 </Label>
-                <Select value={assetId} onValueChange={setAssetId} disabled={channel === "whatsapp" && !wabaId}>
+                <Select value={assetId} onValueChange={pickTemplate} disabled={channel === "whatsapp" && !wabaId}>
                   <SelectTrigger className="h-9 text-sm">
                     <SelectValue placeholder="Select a template" />
                   </SelectTrigger>
@@ -781,6 +814,15 @@ function CreateBroadcastDialog({
                     body variables — there is no separate mapping step here. */}
                 <FlowFormNotice channel={channel} assetId={assetId} />
               </div>
+              {hasCoupon && (
+                <CouponCodeField
+                  mode={couponMode}
+                  code={couponCode}
+                  csv={csv}
+                  onModeChange={setCouponMode}
+                  onCodeChange={setCouponCode}
+                />
+              )}
 
               {/* Sender identity — derived from the channel + template.
                   WA now uses the explicit BM/WABA/Phone dropdowns above; SMS/RCS
@@ -924,6 +966,75 @@ function FlowFormNotice({ channel, assetId }: { channel: Channel; assetId: strin
           "None of this Flow's fields can be prefilled, so recipients fill it from scratch."
         )}
       </p>
+    </div>
+  );
+}
+
+/**
+ * Shown when the selected WhatsApp template has a Copy Code button: one code
+ * for everyone, or each recipient's own from the audience CSV.
+ */
+function CouponCodeField({ mode, code, csv, onModeChange, onCodeChange }: {
+  mode: BroadcastCoupon["mode"];
+  code: string;
+  csv?: CsvAsset;
+  onModeChange: (m: BroadcastCoupon["mode"]) => void;
+  onCodeChange: (code: string) => void;
+}) {
+  // Uploaded files arrive without parsed columns, so only library CSVs can be checked.
+  const columnMissing = !!csv && csv.columns.length > 0 && !csv.columns.includes(COUPON_COLUMN);
+  const options: { value: BroadcastCoupon["mode"]; label: string }[] = [
+    { value: "shared", label: "Same code for everyone" },
+    { value: "column", label: "Different code per recipient" },
+  ];
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor="broadcast-coupon" className="text-xs">
+        Coupon code <span className="text-destructive">*</span>
+      </Label>
+      <div className="grid grid-cols-2 gap-1 rounded-md border border-input bg-muted/40 p-1">
+        {options.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            aria-pressed={mode === o.value}
+            onClick={() => onModeChange(o.value)}
+            className={cn(
+              "rounded px-2 py-1.5 text-[11.5px] font-medium transition-colors",
+              mode === o.value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+      {mode === "shared" ? (
+        <>
+          <Input
+            id="broadcast-coupon"
+            value={code}
+            maxLength={TEMPLATE_LIMITS.couponCodeMax}
+            onChange={(e) => onCodeChange(e.target.value)}
+            placeholder="e.g. FESTIVE20"
+            className="h-9 font-mono text-sm"
+          />
+          <p className="text-[11px] text-muted-foreground">
+            Every recipient copies this code. Up to {TEMPLATE_LIMITS.couponCodeMax} characters.
+          </p>
+        </>
+      ) : (
+        <>
+          <p className="text-[11px] text-muted-foreground">
+            Add a <span className="font-mono text-foreground">{COUPON_COLUMN}</span> column to your audience CSV,
+            with a code of up to {TEMPLATE_LIMITS.couponCodeMax} characters in every row.
+          </p>
+          {columnMissing && (
+            <p className="text-[11px] text-warning">
+              {csv.name} has no {COUPON_COLUMN} column. Pick another CSV or use the same code for everyone.
+            </p>
+          )}
+        </>
+      )}
     </div>
   );
 }
